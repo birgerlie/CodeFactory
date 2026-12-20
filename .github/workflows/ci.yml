@@ -1,0 +1,15 @@
+name: Code Factory CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pipx run --spec uv uv run --locked python -m unittest -v
+      - run: npm ci && npm test
+        working-directory: game

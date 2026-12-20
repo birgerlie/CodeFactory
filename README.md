@@ -71,3 +71,7 @@ Bruk /mcp med Bearer-nøkkel for betrodde agentklienter. En lokal klient kan bru
 ### Utvidelse
 
 Nytt tjenestekort legges i services med én fil per id, økt revision ved endring og valgfrie x-felter. service.schema.json validerer metadata. Kandidater er oppskrifter, ikke aktive abonnementer. Nye arbeidsflyter kobles fra SKILL.md og bruker eksisterende rolle- og metodekort. Test med et kjent moteksempel og en ekte overlevering.
+
+## Repoagenter og CI
+
+`teams.py` definerer mandat og omfang. Hold listen lik GitHub-installasjonen. Porteføljen, spørringene, CI-webhookene og team-oppslagene er avgrenset til de fem oppførte repoene. Hent `team(project="birgerlie/CNE")` fra MCP og bruk `inbox` med samme prosjektnavn. Ukjent eller ufullstendig CI krever ny kontroll. GitHub-appen trenger lesetilgang til Checks, Commit statuses og Actions for CI. Aktiver Check run, Status og Workflow run. Den henter statuser ved innlogging. Velg Oppdater fra GitHub ved ny head, omkjøringer eller manglende hendelser. En feilet sjekk lager et deduplisert undersøkelsesspørsmål, ikke en automatisk kodeendring. Status på hovedgrenen omfatter også deploysignaler. Rapportene er ikke en godkjenning for merge.

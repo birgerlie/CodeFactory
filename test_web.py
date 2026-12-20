@@ -86,7 +86,7 @@ class WebTests(unittest.TestCase):
         self.web.CREDS.write_text('{"webhook_secret":"key"}')
         raw = json.dumps(
             {
-                "repository": {"full_name": "demo/a", "owner": {"id": 42}},
+                "repository": {"full_name": "birgerlie/Day2", "owner": {"id": 42}},
                 "action": "opened",
                 "issue": {
                     "node_id": "A",
@@ -106,4 +106,4 @@ class WebTests(unittest.TestCase):
                 },
             )
             self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(f.inbox("demo/a")), 1)
+        self.assertEqual(len(f.inbox("birgerlie/Day2")), 1)

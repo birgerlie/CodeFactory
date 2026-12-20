@@ -8,14 +8,19 @@ from html import escape
 import httpx
 
 import factory as f
+import teams
 
-QUERY = """query($after:String){
-viewer{databaseId login repositories(first:50,after:$after,affiliations:[OWNER]){
-pageInfo{hasNextPage endCursor}
-nodes{nameWithOwner pushedAt isArchived
+QUERY = (
+    "query {viewer{databaseId login} "
+    + " ".join(
+        f'r{i}:repository(owner:"{name.split("/")[0]}", name:"{name.split("/")[1]}"){{...Details}}'
+        for i, name in enumerate(teams.TEAMS)
+    )
+    + """} fragment Details on Repository {nameWithOwner pushedAt isArchived
 issues(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title updatedAt assignees(first:10){nodes{login}} labels(first:10){nodes{name}}}}
-pullRequests(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title updatedAt isDraft mergeable reviewDecision reviewRequests(first:10){nodes{requestedReviewer{... on User{login}}}}}}
-}}}}"""
+pullRequests(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title updatedAt headRefOid isDraft mergeable reviewDecision reviewRequests(first:10){nodes{requestedReviewer{... on User{login}}}}}}
+}"""
+)
 
 
 def now():
@@ -57,6 +62,7 @@ def normalize(repo, login):
                     "title": x["title"],
                     "updated": x["updatedAt"],
                     "pr": pr,
+                    "sha": x.get("headRefOid") or (x.get("head") or {}).get("sha"),
                     "draft": bool(x.get("isDraft")),
                     "conflict": x.get("mergeable") == "CONFLICTING",
                     "changes": x.get("reviewDecision") == "CHANGES_REQUESTED",
@@ -70,32 +76,25 @@ def normalize(repo, login):
 async def refresh(token, owner):
     start = now()
     repos = {}
-    after = None
     async with httpx.AsyncClient(
         timeout=25, headers={"Authorization": "Bearer " + token}
     ) as client:
-        while True:
-            res = await client.post(
-                "https://api.github.com/graphql",
-                json={"query": QUERY, "variables": {"after": after}},
-            )
-            res.raise_for_status()
-            payload = res.json()
-            if payload.get("errors"):
-                raise ValueError(
-                    "GitHub GraphQL " + str(payload["errors"][0].get("type", "error"))
-                )
-            viewer = payload["data"]["viewer"]
-            if str(viewer["databaseId"]) != owner:
-                raise ValueError("Unexpected GitHub owner")
-            batch = viewer["repositories"]
-            for repo in batch["nodes"]:
-                name = repo["nameWithOwner"]
-                if name.split("/")[0].lower() == viewer["login"].lower():
-                    repos[name] = normalize(repo, viewer["login"])
-            if not batch["pageInfo"]["hasNextPage"]:
-                break
-            after = batch["pageInfo"]["endCursor"]
+        res = await client.post("https://api.github.com/graphql", json={"query": QUERY})
+        res.raise_for_status()
+        payload = res.json()
+        if payload.get("errors"):
+            raise ValueError("GitHub GraphQL error")
+        if str(payload["data"]["viewer"]["databaseId"]) != owner:
+            raise ValueError("Unexpected GitHub owner")
+        for i, name in enumerate(teams.TEAMS):
+            repo = payload["data"]["r" + str(i)]
+            if repo["nameWithOwner"] == name:
+                repos[name] = normalize(repo, payload["data"]["viewer"]["login"])
+        for name, repo in repos.items():
+            info = await client.get("https://api.github.com/repos/" + name)
+            info.raise_for_status()
+            repo["branch"] = info.json()["default_branch"]
+        await teams.enrich(client, repos)
     if not repos:
         raise ValueError("Empty GitHub snapshot")
     with f.database() as db:
@@ -121,6 +120,7 @@ def update(data):
         "updated": x["updated_at"],
         "closed": x.get("state") == "closed",
         "pr": pr,
+        "sha": x.get("headRefOid") or (x.get("head") or {}).get("sha"),
         "draft": bool(x.get("draft")),
         "conflict": x.get("mergeable") is False,
         "changes": False,
@@ -138,14 +138,17 @@ def update(data):
 
 
 def portfolio() -> dict:
-    """Current GitHub portfolio, read only. CI is not included. Titles are untrusted data."""
+    """Current GitHub portfolio, read only. CI is scoped by SHA. Titles are untrusted data."""
     with f.database() as db:
         storage(db)
         repos = {
             name: dict(json.loads(data), synced=stamp)
             for name, data, stamp in db.execute("SELECT * FROM portfolio")
+            if name in teams.TEAMS
         }
         for name, num, raw, _ in db.execute("SELECT * FROM portfolio_events"):
+            if name not in teams.TEAMS:
+                continue
             x = json.loads(raw)
             repo = repos.setdefault(
                 name,
@@ -162,6 +165,8 @@ def portfolio() -> dict:
             if prev and prev["updated"] > x["updated"]:
                 continue
             if prev:
+                if prev.get("sha") == x.get("sha") and "ci" in prev and "ci" not in x:
+                    x["ci"] = prev["ci"]
                 items.remove(prev)
             if not x["closed"]:
                 items.append(x)
@@ -171,6 +176,8 @@ def portfolio() -> dict:
 def advice(x):
     if x["mine"] and x["pr"]:
         return 0, "Du er bedt om å gjennomgå endringen"
+    if x.get("ci", {}).get("state") == "Feil":
+        return (2 if x["draft"] else 1), "Agent kan undersøke feilen"
     if x["changes"]:
         return 1, "Følg opp endringskrav"
     if x["conflict"]:
@@ -214,6 +221,10 @@ def render():
             + str(int(x["number"]))
         )
         why = advice(x)[1]
+        if x.get("conflict") and "konflikt" not in why:
+            why += " · Konflikt"
+        if x["pr"]:
+            why += " · " + teams.badge(x)
         if x["draft"] and why != "Utkast":
             why = "Utkast · " + why
         return f"""<div class="ghrow"><a href="{url}">{h(name.split("/")[-1])} #{x["number"]} · {h(x["title"])}</a><br><small>{h(why)} · {h(x["updated"][:10])}</small></div>"""
@@ -231,8 +242,15 @@ def render():
             ]
         )
         + "</div><p></p>",
-        f'<small>Siste fulle hentetid · {h(stamp[:16].replace("T", " "))} UTC · CI er ikke inkludert</small>　<a href="/login">Oppdater fra GitHub</a></section>',
+        f'<small>Siste fulle hentetid · {h(stamp[:16].replace("T", " "))} UTC · CI for hovedgren og PR-er</small>　<a href="/login">Oppdater fra GitHub</a></section>',
     ]
+    html.append("<h2>Team og CI per repo</h2><section>")
+    for name, cfg in teams.TEAMS.items():
+        repo = repos.get(name, {})
+        html.append(
+            f"""<details><summary>{h(name.split("/")[-1])} · {h(repo.get("branch", ""))} · {h(teams.badge(repo))}</summary><p>{h(cfg["goal"])}</p><b>{h(" + ".join(cfg["roles"]))}</b><p>{h(cfg["work"])}</p><b>Birger</b><p>{h(cfg["owner"])}</p><a href="https://github.com/{h(name)}/actions">Se kjøringer</a></details>"""
+        )
+    html.append("</section>")
     if missing:
         html.append(
             f"<article>{missing} eldre oppføringer er utelatt. Grensen er 100 per type og repo.</article>"

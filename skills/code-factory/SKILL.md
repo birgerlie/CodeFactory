@@ -40,3 +40,7 @@ Uten MCP leverer du samme resultat i samtalen. Oppgi manglende tilgang og aldri 
 Start med hvem vi hjelper, ønsket endring, hvorfor den betyr noe og hvordan den måles. Ved delt arbeid bruk goal og task med eksplisitt ansvar og ferdigkriterium. Les graph i modus why før oppstart og ved overlevering. Knytt hvert tiltak til målet eller merk det som uavklart. Ved manglende måling foreslå en test. En bestått teknisk test beviser ikke brukerverdi.
 
 Slå opp behov med catalog før ny infrastruktur. Sammenlign med å utelate tjenesten. Skill kandidat fra drift. Koble valgt tjeneste til oppgaven med uses. Registrer kilde og grunn. Bruk graph med gaps og dissent i standup og retro. Vis både supports og contradicts før konklusjoner.
+
+## Repoagenter
+
+Les git remote og bruk nøyaktig owner/repo. Slå opp team(project) i MCP før standup, review eller overlevering. Les prosjektets egne instrukser og velg rolle og test deretter. Ukjent repo skal ikke arve et annet teams innboks. Sjekk inbox for prosjektet og fagrollen. Sjekk alltid at rapportert SHA fortsatt gjelder før du retter noe. Bare en eksplisitt bestilling på retting gir mandat til kodeendring. Ved standup skal funn, forslag, blokkeringer og eierbeslutninger skilles. En feilet deploystatus sier ingenting sikkert om nåværende drift. Knytt faktiske beslutninger tilbake til riktig prosjekt.

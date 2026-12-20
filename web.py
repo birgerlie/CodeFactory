@@ -23,6 +23,7 @@ from starlette.routing import Mount, Route
 import factory as f
 import overview
 import portfolio
+import teams
 
 URL = os.environ["FACTORY_URL"].rstrip("/")
 OWNER = os.environ["GITHUB_OWNER_ID"]
@@ -242,6 +243,13 @@ async def hook(r):
     ):
         return denied()
     data = json.loads(body)
+    repo = data.get("repository", {})
+    if (
+        repo.get("full_name") not in teams.TEAMS
+        or str(repo.get("owner", {}).get("id")) != OWNER
+    ):
+        return PlainTextResponse("ok")
+    teams.receive(data)
     if str(
         data.get("repository", {}).get("owner", {}).get("id")
     ) == OWNER and not data.get("comment"):
