@@ -7,3 +7,5 @@ Finn først den opprinnelige avtalen. Spor hvert krav gjennom siste kode og bevi
 **Overlever** · Kravtabell, gjenstående test og overlevering.
 
 Velg etter behov · [Definition of Done](../methods/done.md) · [Vertikalt snitt](../methods/slice.md)
+
+[Stemme og faglig ståsted · Frida](../people/completion/SOUL.md)

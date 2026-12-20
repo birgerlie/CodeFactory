@@ -20,8 +20,10 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
+import discovery
 import dispatch
 import factory as f
+import forum
 import overview
 import portfolio
 import teams
@@ -118,6 +120,11 @@ async def home(r):
     token = r.session.setdefault("csrf", secrets.token_urlsafe())
     if os.environ.get("RUNNER_KEY"):
         content = content.replace("</h1>", "</h1>" + dispatch.panel(token))
+    content = content.replace(
+        "</h1>",
+        '</h1><a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
+        + discovery.panel(token),
+    )
     controls = (
         '''<section><details><summary>Melding eller eierbeslutning</summary>
     <form method="post" action="/owner"><input type="hidden" name="csrf" value="'''
@@ -213,6 +220,12 @@ async def write(r):
         r.session.clear()
         return RedirectResponse("/", 303)
     try:
+        if form["kind"] == "forum":
+            forum.respond(form)
+            return RedirectResponse("/forum", 303)
+        if form["kind"] == "research":
+            discovery.capture(form["project"], form["source"], form["body"])
+            return RedirectResponse("/", 303)
         if form["kind"] == "codex" and os.environ.get("RUNNER_KEY"):
             dispatch.request(
                 form["project"],
@@ -313,7 +326,26 @@ async def lifespan(app):
         yield
 
 
+async def board(r):
+    if not owner(r):
+        return denied()
+    return HTMLResponse(
+        forum.render(r.session.setdefault("csrf", secrets.token_urlsafe()))
+    )
+
+
+async def dot(r):
+    from starlette.responses import JSONResponse
+
+    if not owner(r):
+        return denied()
+    return JSONResponse(discovery.brief())
+
+
 routes = [
+    Route("/forum", board),
+    Route("/dot", dot),
+    Route("/pulse", discovery.pulse, methods=["POST", "OPTIONS"]),
     Route("/", home),
     Route("/health", health),
     Route("/login", login),
@@ -348,6 +380,9 @@ async def app(scope, receive, send):
             "/logout",
             "/hook",
             "/runner",
+            "/forum",
+            "/dot",
+            "/pulse",
         } and (
             scope["path"] != "/mcp"
             or not hmac.compare_digest(

@@ -134,3 +134,22 @@ class WebTests(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 200)
             self.assertEqual(f.inbox("birgerlie/CNE")[0]["actor"], "codex-qa")
+
+    def test_pulse(self):
+        from discovery import GAME, PROJECT, report
+
+        self.assertEqual(self.client.get("/dot").status_code, 403)
+        headers = {"origin": GAME}
+        data = {"answer": "help", "mode": "room", "hurdle": "keys", "id": "a" * 36}
+        self.assertEqual(self.client.post("/pulse", json=data).status_code, 403)
+        for _ in range(2):
+            self.assertEqual(
+                self.client.post("/pulse", json=data, headers=headers).status_code, 200
+            )
+        self.assertEqual(report(PROJECT)["responses_30d"][0]["responses"], 1)
+        self.assertEqual(
+            self.client.post(
+                "/pulse", json={**data, "note": "secret"}, headers=headers
+            ).status_code,
+            400,
+        )

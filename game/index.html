@@ -80,7 +80,7 @@
       transition: transform 0.14s;
     }
     button:hover {
-      transform: translateY(-2px);
+      filter: brightness(1.15);
       filter: brightness(1.15);
     }
     button:active {
@@ -232,6 +232,35 @@
         gap: 6px;
       }
     }
+    #survey {
+      color: #fff4d9;
+      background: #102d42;
+      border: 2px solid #d5ac70;
+      border-radius: 20px;
+      max-width: min(92vw, 400px);
+      text-align: left;
+    }
+    #survey::backdrop {
+      background: #041a2cce;
+    }
+    #survey select {
+      display: block;
+      margin: 8px 0 16px;
+      font: inherit;
+      width: 100%;
+      padding: 8px;
+      border-radius: 8px;
+    }
+    #survey small {
+      display: block;
+      margin: 14px 0;
+      font-weight: 400;
+    }
+    .rate {
+      margin: 12px auto;
+      font-size: 14px;
+      padding: 7px 12px;
+    }
   </style>
   <canvas id="sky" aria-hidden="true"></canvas>
   <main>
@@ -252,6 +281,7 @@
         ><button id="duel">To på samme skjerm</button
         ><button id="online">Spill med romkode</button>
       </div>
+      <button hidden class="rate">Gi tilbakemelding</button>
     </section>
     <section id="lobby" hidden>
       <h2>Juleduell</h2>
@@ -278,11 +308,43 @@
     <div id="result" role="dialog" aria-live="polite" hidden>
       <h2 id="winner"></h2>
       <p id="score"></p>
+      <button hidden class="rate" id="ratePlay">Gi tilbakemelding</button>
       <div class="menu">
         <button class="red" id="again">Spill igjen</button
         ><button onclick="menu()">Meny</button>
       </div>
     </div>
+
+    <dialog id="survey">
+      <form id="surveyForm">
+        <h2>Hvordan gikk det?</h2>
+        <small
+          >Frivillig. Vi deler bare valgene og spillmodusen med Code Factory for
+          å forbedre spillet.</small
+        >
+        <label
+          >Kom du i mål?<select required id="answer">
+            <option value="">Velg svar</option>
+            <option value="easy">Ja, uten hjelp</option>
+            <option value="help">Ja, med hjelp</option>
+            <option value="stuck">Nei</option>
+          </select></label
+        >
+        <label
+          >Hva var vanskeligst?<select required id="hurdle">
+            <option value="">Velg svar</option>
+            <option value="none">Ingenting</option>
+            <option value="rules">Reglene</option>
+            <option value="keys">Styringen</option>
+            <option value="speed">Tempoet</option>
+            <option value="room">Å koble til en venn</option>
+          </select></label
+        >
+        <button class="red" id="submitAnswer">Send svar</button>
+        <button type="button" id="dismiss">Lukk</button
+        ><small role="status" id="receipt"></small>
+      </form>
+    </dialog>
   </main>
   <script src="engine.js"></script>
   <script src="client.js"></script>

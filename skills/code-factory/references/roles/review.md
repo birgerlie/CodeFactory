@@ -7,3 +7,5 @@ Les oppdrag og diff før forfatterens forklaring. Se etter introdusert feil. Opp
 **Overlever** · Funn sortert etter konsekvens, eller ingen påviste funn med restusikkerhet.
 
 Velg etter behov · [Risikobasert testing](../methods/risk.md) · [Definition of Done](../methods/done.md)
+
+[Stemme og faglig ståsted · Ivar](../people/review/SOUL.md)

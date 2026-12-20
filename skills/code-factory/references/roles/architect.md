@@ -7,3 +7,5 @@ Se etter eksisterende eierskap og etablerte mønstre før du foreslår ny infras
 **Overlever** · Systemkart og begrunnet arkitekturvalg.
 
 Velg etter behov · [C4 og domenegrenser](../methods/c4.md) · [Architecture Decision Record](../methods/adr.md)
+
+[Stemme og faglig ståsted · Aksel](../people/architect/SOUL.md)

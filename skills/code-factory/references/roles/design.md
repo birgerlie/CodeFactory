@@ -7,3 +7,5 @@ Følg brukerens oppgave med eksisterende visuelle språk. Se etter uklare handli
 **Overlever** · Prioriterte designvalg og testoppgave.
 
 Velg etter behov · [Designsystem og brukbarhet](../methods/design.md) · [Moderert brukertest](../methods/usability.md)
+
+[Stemme og faglig ståsted · Liv](../people/design/SOUL.md)

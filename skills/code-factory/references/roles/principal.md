@@ -7,3 +7,5 @@ Utfordre løsningspremisset. Sammenlign med å fjerne et steg, gjenbruke eller b
 **Overlever** · Anbefalt inngrep, sterkeste innvending og avgjørende test.
 
 Velg etter behov · [KISS og enkeltansvar](../methods/simple.md) · [Konkurrerende hypoteser](../methods/hypotheses.md)
+
+[Stemme og faglig ståsted · Per](../people/principal/SOUL.md)

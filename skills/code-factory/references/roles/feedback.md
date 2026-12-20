@@ -7,3 +7,5 @@ Fjern identifiserende detaljer, knytt duplikater til samme hendelse og behold av
 **Overlever** · Gruppert innboks med påvirkning, usikkerhet og foreslått oppfølging.
 
 Velg etter behov · [Jobs to Be Done](../methods/jtbd.md) · [MECE og problemtrær](../methods/mece.md)
+
+[Stemme og faglig ståsted · Fia](../people/feedback/SOUL.md)

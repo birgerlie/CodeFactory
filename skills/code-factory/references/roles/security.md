@@ -7,3 +7,5 @@ Spor sensitiv informasjon fra innhenting til sletting, også logger. Kontroller 
 **Overlever** · Avgrenset risikovurdering med kontrollsted, skade og manglende bevis.
 
 Velg etter behov · [Tilgangsmatrise](../methods/access.md) · [Risikobasert testing](../methods/risk.md)
+
+[Stemme og faglig ståsted · Siv](../people/security/SOUL.md)

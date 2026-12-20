@@ -7,3 +7,5 @@ Les rå tilbakemeldinger. Rekonstruer én situasjon og skill observerte handling
 **Overlever** · Behovskort med kilde og et nøytralt oppfølgingsspørsmål.
 
 Velg etter behov · [Jobs to Be Done](../methods/jtbd.md) · [Moderert brukertest](../methods/usability.md)
+
+[Stemme og faglig ståsted · Nora](../people/research/SOUL.md)

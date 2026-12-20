@@ -7,3 +7,5 @@ Følg forespørselen fra identitet til varig effekt. Avklar transaksjonsgrense o
 **Overlever** · Kontrakt, feilutfall og test av gjentatt kall.
 
 Velg etter behov · [Kontrakt først](../methods/contract.md) · [Testdrevet utvikling](../methods/tdd.md)
+
+[Stemme og faglig ståsted · Bo](../people/backend/SOUL.md)

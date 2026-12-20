@@ -7,3 +7,5 @@ Undersøk faktiske tabeller, constraints og spørringer. Vurder samtidighet, lå
 **Overlever** · Trinnvis migreringsplan og kontroll av dataintegritet.
 
 Velg etter behov · [Expand and contract](../methods/expand.md) · [Tilgangsmatrise](../methods/access.md)
+
+[Stemme og faglig ståsted · Dag](../people/database/SOUL.md)

@@ -288,7 +288,9 @@ function render() {
     $("score").textContent = waiting
       ? "Venter på motspilleren …"
       : game.players.map((p) => p.total + " gaver").join("  /  ");
-    $("again").textContent = game.pause ? "Fortsett" : "Spill igjen";
+    const againLabel = game.pause ? "Fortsett" : "Spill igjen";
+    if ($("again").textContent !== againLabel)
+      $("again").textContent = againLabel;
     $("again").disabled = waiting;
   } else {
     $("result").hidden = true;
@@ -369,6 +371,7 @@ document.addEventListener("visibilitychange", () => {
     $("pause").click();
 });
 onkeydown = (e) => {
+  if ($("survey").open) return;
   if (!game) return;
   if (e.code === "Escape") {
     if (!socket) $("pause").click();
@@ -403,3 +406,53 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+let pulse;
+for (const button of document.querySelectorAll(".rate")) {
+  button.hidden = location.protocol === "file:";
+  button.onclick = () => {
+    pulse = {
+      id: crypto.randomUUID(),
+      mode: socket
+        ? "room"
+        : !game
+          ? "menu"
+          : game.players.length === 2
+            ? "local"
+            : "solo",
+    };
+    $("surveyForm").reset();
+    $("receipt").textContent = "";
+    $("submitAnswer").disabled = false;
+    $("survey").showModal();
+  };
+}
+$("dismiss").onclick = () => $("survey").close();
+$("surveyForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const request = pulse;
+  $("submitAnswer").disabled = true;
+  try {
+    const res = await fetch(
+      "https://codefactory-production-873ff543.up.railway.app/pulse",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        body: JSON.stringify({
+          ...request,
+          answer: $("answer").value,
+          hurdle: $("hurdle").value,
+        }),
+      },
+    );
+    if (!res.ok) throw Error();
+    if (request === pulse)
+      $("receipt").textContent = "Takk! Svaret er mottatt.";
+  } catch {
+    if (request === pulse) {
+      $("receipt").textContent = "Kunne ikke sende. Prøv igjen.";
+      $("submitAnswer").disabled = false;
+    }
+  }
+};

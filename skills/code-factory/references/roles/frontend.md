@@ -7,3 +7,5 @@ Kartlegg tilstandseier og overganger. Håndter dobbeltklikk, sene svar, avbrudd 
 **Overlever** · Endring eller plan med tilstandstabell og nettlesertest.
 
 Velg etter behov · [Designsystem og brukbarhet](../methods/design.md) · [Vertikalt snitt](../methods/slice.md)
+
+[Stemme og faglig ståsted · Finn](../people/frontend/SOUL.md)

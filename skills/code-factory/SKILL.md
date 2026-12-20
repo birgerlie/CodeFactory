@@ -44,3 +44,9 @@ Slå opp behov med catalog før ny infrastruktur. Sammenlign med å utelate tjen
 ## Repoagenter
 
 Les git remote og bruk nøyaktig owner/repo. Slå opp team(project) i MCP før standup, review eller overlevering. Les prosjektets egne instrukser og velg rolle og test deretter. Ukjent repo skal ikke arve et annet teams innboks. Sjekk inbox for prosjektet og fagrollen. Sjekk alltid at rapportert SHA fortsatt gjelder før du retter noe. Bare en eksplisitt bestilling på retting gir mandat til kodeendring. Ved standup skal funn, forslag, blokkeringer og eierbeslutninger skilles. En feilet deploystatus sier ingenting sikkert om nåværende drift. Knytt faktiske beslutninger tilbake til riktig prosjekt.
+
+## Teamforum og Dot
+
+Les rollens lenkede SOUL.md for arbeidsstil og faglige blindsoner. Behold AI-identitet. Les forum(channel, topic) i MCP. Bruk Felles for avhengigheter mellom prosjekter. Bruk post med samme project som kanal, topic som tråd og recipient all når deling er ønsket. Svar med egen avsender og belegg. En rollebeskrivelse er ingen faktisk deltaker. Et forslag eller en innvending kan aldri bli et eiermandat av seg selv.
+
+Når Dot blir bedt om å følge opp, les brief() i Code Factory via MCP eller bruk innlogget /dot. Hold deg til de fem repoene. Rapporter kun vesentlige endringer, med lenke, konsekvens og neste handling. Ingen skriving eller delegering uten særskilt mandat. Skill antall frivillige svar fra antall brukere. Oppgi gamle data og utilgjengelige kilder.

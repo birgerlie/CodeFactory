@@ -89,3 +89,24 @@ class TestDispatch(unittest.TestCase):
         self.assertEqual(job["preference"], "api")
         dispatch.finish(job["id"], job["ticket"], "ok", True, "API")
         self.assertIn("ferdig · API", dispatch.panel("x"))
+
+    def test_forum(self):
+        import forum
+
+        thread = {
+            "channel": "Felles",
+            "topic": "Hva er viktigst?",
+            "project": "birgerlie/CNE",
+        }
+        forum.respond({**thread, "action": "question", "body": "Kan vi teste i dag?"})
+        forum.respond({**thread, "action": "invite", "role": "research"})
+        job = dispatch.claim()
+        self.assertEqual(job["discussion"], "Felles")
+        dispatch.finish(job["id"], job["ticket"], "Sjekk en <test>", True, "ChatGPT")
+        self.assertEqual(
+            forum.forum("Felles", thread["topic"])[0]["actor"], "codex-research"
+        )
+        self.assertIn("&lt;test&gt;", forum.render("token"))
+        self.assertIn("Nora", forum.render("token"))
+        with self.assertRaises(ValueError):
+            factory.post("Felles", "codex-research", "all", "test", "decision", "feil")

@@ -18,7 +18,8 @@ def bundle():
         ]
         if not cards:
             raise ValueError(path)
-        roles[path.stem] = role + "\n" + "\n".join(cards)
+        soul = (ref / "people" / path.stem / "SOUL.md").read_text()
+        roles[path.stem] = role + soul + "\n" + "\n".join(cards)
     return roles
 
 

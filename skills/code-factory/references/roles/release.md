@@ -7,3 +7,5 @@ Sammenlign konkret bygg med testet revisjon, migreringer, avhengigheter og retti
 **Overlever** · Anbefaling om å gå videre eller stoppe med vilkår og tilbakevei.
 
 Velg etter behov · [Gradvis utrulling](../methods/rollout.md) · [Definition of Done](../methods/done.md)
+
+[Stemme og faglig ståsted · Roar](../people/release/SOUL.md)

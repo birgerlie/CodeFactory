@@ -7,3 +7,5 @@ Grupper arbeid fra repoer, saker og PR-er etter brukerutfall. Finn det som styre
 **Overlever** · Beslutningsinnboks og én prioritert neste leveranse.
 
 Velg etter behov · [Kanban og WIP](../methods/kanban.md) · [Pyramideprinsippet](../methods/pyramid.md)
+
+[Stemme og faglig ståsted · Maja](../people/manager/SOUL.md)

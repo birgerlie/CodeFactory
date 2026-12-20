@@ -9,7 +9,8 @@ import factory as f
 import teams
 
 MODES = {
-    k: card.splitlines()[0].strip("# ") for k, card in build_roles.bundle().items()
+    k: next(x[2:] for x in card.splitlines()[1:] if x.startswith("# "))
+    for k, card in build_roles.bundle().items()
 }
 
 
@@ -28,7 +29,11 @@ def init(db):
         created TEXT DEFAULT CURRENT_TIMESTAMP, started TEXT, ticket TEXT, focus TEXT,
         state TEXT DEFAULT 'venter', result TEXT)""")
     columns = {row[1] for row in db.execute("PRAGMA table_info(codex_jobs)")}
-    for key, definition in [("preference", "TEXT DEFAULT 'auto'"), ("used", "TEXT")]:
+    for key, definition in [
+        ("preference", "TEXT DEFAULT 'auto'"),
+        ("used", "TEXT"),
+        ("discussion", "TEXT"),
+    ]:
         if key not in columns:
             db.execute(f"ALTER TABLE codex_jobs ADD COLUMN {key} {definition}")
     db.execute("INSERT OR IGNORE INTO switches VALUES ('auto',0)")
@@ -70,12 +75,17 @@ def automatic(project, role, event, focus):
             )
 
 
-def request(project, mode, focus="", preference="auto"):
+def request(project, mode, focus="", preference="auto", discussion=None):
     if preference not in ("auto", "api"):
         raise ValueError("Ugyldig tilgang")
+    if mode == "discovery" and project in teams.TEAMS:
+        return sum(
+            request(project, k, focus, preference, discussion)
+            for k in ["feedback", "research", "pilot"]
+        )
     if mode == "team" and project in teams.TEAMS:
         return sum(
-            request(project, k, focus, preference)
+            request(project, k, focus, preference, discussion)
             for k in dict.fromkeys(teams.TEAMS[project]["roles"] + ["manager"])
         )
     if project not in teams.TEAMS or mode not in MODES:
@@ -83,9 +93,9 @@ def request(project, mode, focus="", preference="auto"):
     with f.database() as db:
         init(db)
         return db.execute(
-            """INSERT INTO codex_jobs(project,mode,focus,preference)
-         SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND state IN ('venter','kjører'))""",
-            (project, mode, focus[:500], preference, project, mode),
+            """INSERT INTO codex_jobs(project,mode,focus,preference,discussion)
+         SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND state IN ('venter','kjører'))""",
+            (project, mode, focus[:500], preference, discussion, project, mode),
         ).rowcount
 
 
@@ -103,7 +113,7 @@ def claim(chat=True, api=False):
         row = db.execute(
             """UPDATE codex_jobs SET state='kjører',started=CURRENT_TIMESTAMP,ticket=?
         WHERE id=(SELECT min(id) FROM codex_jobs WHERE state='venter' AND (preference='auto' OR ?=1))
-        RETURNING id,project,mode,ticket,focus,preference""",
+        RETURNING id,project,mode,ticket,focus,preference,discussion""",
             (secrets.token_urlsafe(32), int(api)),
         ).fetchone()
         return dict(row) if row else {}
@@ -117,15 +127,15 @@ def finish(job, ticket, body, ok, used="ukjent"):
         init(db)
         row = db.execute(
             """UPDATE codex_jobs SET result=?,state=?,ticket=NULL,used=?
-        WHERE id=? AND ticket=? AND state='kjører' RETURNING project,mode""",
+        WHERE id=? AND ticket=? AND state='kjører' RETURNING project,mode,discussion,focus""",
             (body, "ferdig" if ok else "feilet", used, job, ticket),
         ).fetchone()
         if not row:
             raise ValueError("Oppdraget er utløpt eller ferdig")
         f.record(
             db,
-            row["project"],
-            "codex/" + str(job),
+            row["discussion"] or row["project"],
+            row["focus"] if row["discussion"] else "codex/" + str(job),
             "codex-" + row["mode"],
             "birger",
             "standup" if ok and row["mode"] == "manager" else "note",
@@ -180,7 +190,7 @@ def panel(csrf):
     <form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}">
     <input type="hidden" name="kind" value="codex">
     <select name="project" aria-label="Velg repo">{options({k: k.split("/")[-1] for k in teams.TEAMS})}</select>
-    <select name="mode" aria-label="Velg oppdrag"><option value="team">Hele repoteamet</option>{options(MODES)}</select>
+    <select name="mode" aria-label="Velg oppdrag"><option value="team">Hele repoteamet</option><option value="discovery">Brukerinnsikt · 3 roller</option>{options(MODES)}</select>
     <input name="focus" maxlength="500" placeholder="Hva bør vi undersøke?" aria-label="Tema">
     <select name="preference" aria-label="Tilgang"><option value="auto">ChatGPT først · API som reserve</option><option value="api" {api_disabled}>Betalt API direkte</option></select>
     <button {disabled}>Kjør Codex</button><small> Uten aktiv ChatGPT-innlogging bruker vi betalt API hvis nøkkel finnes. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
@@ -259,6 +269,28 @@ async def runner(r):
                             "SELECT actor,created,substr(body,1,900) FROM events WHERE project=? AND (actor LIKE 'codex%' OR actor='birger') ORDER BY id DESC LIMIT 5",
                             (project,),
                         )
+                    ]
+                if job["mode"] in (
+                    "feedback",
+                    "research",
+                    "pilot",
+                    "analytics",
+                    "product",
+                    "success",
+                    "design",
+                ):
+                    import discovery
+
+                    team["observations"] = discovery.report(project)
+                    team["limits"] += (
+                        " Frivillige svar er ikke unike brukere. Simulering er ikke brukertest. Ikke tilskriv årsak eller effekt uten data."
+                    )
+                if job.get("discussion"):
+                    import forum
+
+                    team["discussion"] = [
+                        (x["actor"], x["kind"], x["body"][:800])
+                        for x in forum.forum(job["discussion"], team["focus"])[:8]
                     ]
                 job["context"] = team
             return JSONResponse(job)

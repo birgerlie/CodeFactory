@@ -35,7 +35,8 @@ assert.equal(g.done, "Spiller 1 vant!");
     const out = await new Promise((resolve) =>
       proc.stdout.once("data", (v) => resolve(v.toString())),
     );
-    const url = process.env.GAME_URL || "http://127.0.0.1:" + out.match(/port: (\d+)/)[1];
+    const url =
+      process.env.GAME_URL || "http://127.0.0.1:" + out.match(/port: (\d+)/)[1];
     browser = await chromium.launch({ channel: "chrome" });
     const errors = [];
     const make = async () => {
@@ -48,6 +49,19 @@ assert.equal(g.done, "Spiller 1 vant!");
     let a = await make(),
       b = await make();
     if (process.env.SHOT) await a.screenshot({ path: process.env.SHOT });
+    await a.route("**/pulse", (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { "access-control-allow-origin": "*" },
+        json: { ok: true },
+      }),
+    );
+    await a.click("#home .rate");
+    await a.selectOption("#answer", "stuck");
+    await a.selectOption("#hurdle", "rules");
+    await a.click("#submitAnswer");
+    await a.getByText("Takk! Svaret er mottatt.").waitFor();
+    await a.click("#dismiss");
     await a.click("#solo");
     await a.keyboard.press("ArrowUp");
     await a.keyboard.press("Space");

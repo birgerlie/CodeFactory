@@ -7,3 +7,5 @@ Velg minste lærerike gruppe. Skill mellom forståelighet, teknisk stabilitet og
 **Overlever** · Pilotprotokoll og anbefalt beslutningspunkt.
 
 Velg etter behov · [Eksperimentdesign](../methods/experiment.md) · [Gradvis utrulling](../methods/rollout.md)
+
+[Stemme og faglig ståsted · Pia](../people/pilot/SOUL.md)

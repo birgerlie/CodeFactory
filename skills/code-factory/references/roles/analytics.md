@@ -7,3 +7,5 @@ Sjekk hendelsesdefinisjoner og hvem som mangler i tallene. Sammenlign like grupp
 **Overlever** · Effektanslag med datakvalitet, alternative forklaringer og usikkerhet.
 
 Velg etter behov · [Eksperimentdesign](../methods/experiment.md) · [Konkurrerende hypoteser](../methods/hypotheses.md)
+
+[Stemme og faglig ståsted · Ada](../people/analytics/SOUL.md)
