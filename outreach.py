@@ -21,7 +21,7 @@ PER_MINUTE = 60
 ANSWERS = {"yes": "Ja", "partial": "Delvis", "no": "Nei"}
 HEADERS = {
     "Cache-Control": "no-store",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "strict-origin",
     "X-Robots-Tag": "noindex, nofollow",
 }
 REF = re.compile(r"[a-zA-Z0-9:._/-]{1,180}")

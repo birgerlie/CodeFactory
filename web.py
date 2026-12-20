@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
+import autodev
 import board
 import delivery
 import discovery
@@ -132,7 +133,9 @@ async def home(r):
         f'</h1><a href="/requests">Produktstyret{requestflow.attention()}</a> · <a href="/learn">Brukerinnsikt og forsøk</a>　·　<a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
         + discovery.panel(token),
     )
-    content = content.replace("</h1>", "</h1>" + delivery.panel(token), 1)
+    content = content.replace(
+        "</h1>", "</h1>" + delivery.panel(token) + autodev.panel(token), 1
+    )
     controls = (
         '''<section><details><summary>Melding eller eierbeslutning</summary>
     <form method="post" action="/owner"><input type="hidden" name="csrf" value="'''
@@ -243,6 +246,14 @@ async def write(r):
         r.session.clear()
         return RedirectResponse("/", 303)
     try:
+        if form["kind"] == "develop":
+            try:
+                return RedirectResponse(autodev.action(form), 303)
+            except ValueError:
+                return panel(
+                    "Kunne ikke oppdatere piloten",
+                    '<a href="/#autodev">Oppdater og prøv igjen</a>',
+                )
         if form["kind"] in ("rating", "resolve"):
             delivery.action(form, r.session.get("opened"))
             return RedirectResponse(
@@ -467,6 +478,8 @@ async def voice_js(r):
 routes = [
     *outreach.routes,
     *pilotgate.routes,
+    Route("/develop", autodev.endpoint, methods=["POST"]),
+    Route("/develop/ci", autodev.endpoint, methods=["POST"]),
     Route("/decision", decision_page),
     Route("/pilot/deploy", delivery.deploy, methods=["POST"]),
     Route("/requests", requests_page),
@@ -519,6 +532,8 @@ async def app(scope, receive, send):
                 "/learn",
                 "/requests",
                 "/decision",
+                "/develop",
+                "/develop/ci",
                 "/pilot/deploy",
                 "/pilot/check",
                 "/pilot/used",
@@ -553,10 +568,14 @@ async def app(scope, receive, send):
                                 "/",
                                 "/forum",
                                 "/decision",
+                                "/develop",
+                                "/develop/ci",
                                 "/owner",
                                 "/learn",
                                 "/requests",
                             )
+                            else b"strict-origin"
+                            if scope["path"].startswith(("/ask/", "/f/"))
                             else b"no-referrer",
                         ),
                         (

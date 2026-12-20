@@ -66,19 +66,19 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/callback").status_code, 303)
             csrf = re.search('name="csrf" value="([^"]+)', self.client.get("/").text)[1]
             headers = {"Origin": self.web.URL}
-            post = dict(
-                kind="forum",
-                action="question",
-                channel="Felles",
-                topic="Test",
-                body="</textarea>Test",
-            )
+            post = {
+                "kind": "forum",
+                "action": "question",
+                "channel": "Felles",
+                "topic": "Test",
+                "body": "</textarea>Test",
+            }
             stale = self.client.post("/owner", data=post, headers=headers)
             self.assertEqual(stale.status_code, 403)
             self.assertIn("&lt;/textarea&gt;Test", stale.text)
             self.assertFalse(f.inbox("Felles"))
             saved = self.client.post(
-                "/owner", data=post | dict(csrf=csrf), headers=headers
+                "/owner", data=post | {"csrf": csrf}, headers=headers
             )
             self.assertEqual(saved.status_code, 303)
             shown = self.client.get(saved.headers["location"])

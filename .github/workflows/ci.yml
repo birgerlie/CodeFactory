@@ -38,3 +38,24 @@ jobs:
             sleep 10
           done
           exit 1
+  generated-view:
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/cf-pilot/') && github.repository == 'birgerlie/CodeFactory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Deliver the exact tested source to the requesting owner
+        run: |
+          set -eu
+          test "$(git diff --name-only HEAD^ HEAD)" = candidate.xml
+          url=https://codefactory-production-873ff543.up.railway.app/develop/ci
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$url" | jq -er .value)
+          echo "::add-mask::$token"
+          curl -fsS --retry 3 -H "Authorization: Bearer $token" --data-binary @candidate.xml "$url"

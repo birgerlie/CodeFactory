@@ -31,3 +31,22 @@ Den første interne piloten gjelder beslutningslisten. Bygget kobles til foresp�
 Ved senere grønne bygg beholdes samme forsøk og opprinnelig frist hvis pilotfilene er uendret. Endret pilotkode krever ny vurdering og sak. En stanset pilot starter ikke igjen ved omlevering. Kontroller aktiv status i Produktstyret. Stans der slår av visning og direktelenker neste gang de åpnes. Tidligere beslutninger beholdes.
 
 Mål åpning fra forsiden ved brukerstyrt navigasjon i samme origin, eller når eier sender inn en vurdering eller beslutning etter å ha åpnet saken. En sidevisning av forsiden alene teller ikke. Egen vurdering av forbedring lagres separat. Den eneste eierkontoen kan ikke fylle tre plasser i gruppefasen.
+
+## Automatisk utvikling av oversikter
+
+Velg **Foreslå en ny oversikt** på forsiden. Kun innlogget eier kan bestille. Denne køen er separat fra eksterne spørreskjemaer. En bestilling reserverer fem kjøringer innenfor den delte dagsgrensen ved første ledige UTC-døgn. Tre roller vurderer nytte og risiko hver for seg. Bare enstemmig bygg med lav risiko går til utvikling. Ved tvil eller teknisk stopp kan eier velge manuell oppfølging i Produktstyret.
+
+Den lokale tjenesten no.codefactory.pilot ser etter nye bestillinger hvert 75. sekund mens Mac-en er på og brukeren er innlogget. Den bruker lokal ChatGPT-innlogging i Codex og GitHub CLI. Railway har en separat nøkkel CF_DEV_KEY til denne køen. Ingen lokal tilgang deles med modellen. Modellen får kun rollekort, feltkontrakt, bestilling og relevante vurderinger. Den har ingen verktøy. Den uavhengige kontrollen vurderer ferdig kildekode.
+
+Kun en ny candidate.xml på en egen gren cf-pilot/nummer kan leveres. Den begrensede malmotoren støtter grupper og rader med interne data fra standup, aktive piloter eller feil i CI. Malen er privat i repoet, men kan leses av alle med repotilgang. Hemmeligheter skal aldri inngå i brukerinnspill. CI tester grenen og bekrefter eksakt innhold, gren og commit til Railway. En feil eller manglende godkjenning innen 30 minutter gir eieravklaring. Ingen automatisk merge. Agenten gjør ingen endringer i andre repoer.
+
+Etter levering kan innsender åpne visningen på forsiden og gi en egen vurdering. Stans i Produktstyret fjerner den ved neste oppslag. Én automatisk oversikt om gangen. Når bare eieren har tilgang kan gruppetesten ikke fullføres.
+
+Den lokale tjenesten er lastet i gjeldende innloggingsøkt. Kjør fra CodeFactory-mappen ved behov etter ny innlogging. Filene i .pilot-worker er en separat lokal kopi av den gjennomgåtte agenten og oppdateres ikke ved git pull.
+
+```sh
+launchctl bootstrap gui/$(id -u) "$PWD/.pilot-worker/agent.plist"
+launchctl print gui/$(id -u)/no.codefactory.pilot
+# Stopp lokal agent
+launchctl bootout gui/$(id -u)/no.codefactory.pilot
+```

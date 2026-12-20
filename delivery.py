@@ -25,7 +25,7 @@ AUD = "https://codefactory-production-873ff543.up.railway.app/pilot/deploy"
 RELEASE = json.loads(Path(__file__).with_name("pilot_release.json").read_text())
 
 
-def verify(token, keys):
+def verify(token, keys, ref="refs/heads/main", audience=AUD):
     header = jwt.get_unverified_header(token)
     k = next(k for k in keys if k["kid"] == header["kid"] and k["kty"] == "RSA")
     claims = jwt.decode(
@@ -33,16 +33,16 @@ def verify(token, keys):
         jwt.PyJWK.from_dict(k, algorithm="RS256").key,
         algorithms=["RS256"],
         issuer=ISS,
-        audience=AUD,
+        audience=audience,
         options={"require": ["exp", "iat", "nbf"]},
     )
     expected = {
         "repository": PROJECT,
         "repository_id": "1504454738",
         "event_name": "push",
-        "ref": "refs/heads/main",
-        "sub": "repo:birgerlie@369618/CodeFactory@1504454738:ref:refs/heads/main",
-        "workflow_ref": PROJECT + "/.github/workflows/ci.yml@refs/heads/main",
+        "ref": ref,
+        "sub": "repo:birgerlie@369618/CodeFactory@1504454738:ref:" + ref,
+        "workflow_ref": PROJECT + "/.github/workflows/ci.yml@" + ref,
     }
     if (
         any(claims.get(k) != v for k, v in expected.items())
@@ -107,7 +107,10 @@ def activate(db, sha, run):
             "SELECT 1 FROM attestations WHERE attempt=? AND footprint=?",
             (attempt, footprint()),
         ).fetchone():
-            return None
+            import autodev
+
+            if not autodev.compatible(db, attempt, footprint()):
+                return None
         db.execute(
             "INSERT OR IGNORE INTO attestations VALUES(?,?,?,?)",
             (sha, attempt, footprint(), run),

@@ -68,7 +68,9 @@ def move(db, r, stage, text):
     notice(db, r, text, stage in ("ask", "board"))
 
 
-def submit(db, project, feature, text, source_id, user_key, segment=None):
+def submit(
+    db, project, feature, text, source_id, user_key, segment=None, *, local=False
+):
     init(db)
     text = re.sub(r"\S+@\S+|\b[\w-]{32,}\b", "[skjult]", text)
     cur = db.execute(
@@ -82,11 +84,14 @@ def submit(db, project, feature, text, source_id, user_key, segment=None):
     i = cur.lastrowid
     r = get(db, i)
     notice(db, r, "Nytt innspill til vurdering i /requests.")
-    queue(db, r)
+    if not local:
+        queue(db, r)
     return i
 
 
 def queue(db, r, manual=False):
+    if r["source"].startswith("auto:"):
+        return False
     dispatch.init(db)
     if not db.execute(
         "SELECT 1 FROM runner WHERE seen>=datetime('now','-2 minutes')"
@@ -123,7 +128,7 @@ def tick(db):
     ).fetchall():
         move(db, r, "ask", "Vurdering utløpt. Vil du avvise eller sende til utvikling?")
     for r in db.execute(
-        "SELECT * FROM requests WHERE stage='waiting' ORDER BY id LIMIT 1"
+        "SELECT * FROM requests WHERE stage='waiting' AND source NOT LIKE 'auto:%' ORDER BY id LIMIT 1"
     ):
         queue(db, r)
 
@@ -420,6 +425,22 @@ def page(csrf, only=None, embedded=False):
             out.append(
                 f"""<section id="request-{i}"><small>#{i} · {h(r["project"])} · {r["created"]} UTC</small><h2>{h(r["feature"])}</h2><b>{label}</b><p>{h(r["body"])}</p>"""
             )
+            if r["source"].startswith("auto:"):
+                import autodev
+
+                v = db.execute("SELECT * FROM auto_views WHERE id=?", (i,)).fetchone()
+                if v:
+                    out.append(
+                        "<p>"
+                        + autodev.PHASES[v["phase"]]
+                        + " · "
+                        + h(v["reason"] or "")
+                        + "</p>"
+                    )
+                    if v["sha"]:
+                        out.append(
+                            f'<a href="https://github.com/birgerlie/CodeFactory/commit/{v["sha"]}">Se kode</a> · <a href="/#autodev">Til visningen</a>'
+                        )
             if not r["segment"]:
                 out.append("<p>Mangler profil for pilot.</p>")
             for v in db.execute("SELECT * FROM assessments WHERE req=?", (i,)):
@@ -440,7 +461,9 @@ def page(csrf, only=None, embedded=False):
                     "<p>Vurder utvalget, risiko for andre roller og mulighet for tilbakeføring før du åpner for alle.</p>"
                 )
             actions = {
-                "waiting": [("review", "Be om vurdering")] if online else [],
+                "waiting": [("review", "Be om vurdering")]
+                if online and not r["source"].startswith("auto:")
+                else [],
                 "ask": [("build", "Send til utvikling"), ("reject", "Avvis")],
                 "board": [] if expired else [("release", "Åpne for alle med tilgang")],
             }.get(s, [])
