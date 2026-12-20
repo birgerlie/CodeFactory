@@ -498,10 +498,13 @@ def page(csrf, base):
         ]
     out = [
         STYLE,
-        '<nav><a href="/">Oversikt</a><a href="/forum">Teamforum</a></nav><h1>Fra innspill til læring</h1><p>Velg én oppgave, mål dagens løsning og prøv en endring. Sammenlign samme spørsmål i begge grupper før du trekker en konklusjon.</p><nav>'
+        '<nav><a href="/">Oversikt</a><a href="/requests">Produktstyret</a><a href="/forum">Teamforum</a></nav><h1>Fra innspill til læring</h1><p>Velg én oppgave, mål dagens løsning og prøv en endring. Sammenlign samme spørsmål i begge grupper før du trekker en konklusjon.</p><nav>'
         + "".join(f'<a href="#{k.split("/")[1]}">{k.split("/")[1]}</a>' for k in TRACKS)
         + "</nav>",
     ]
+    out.append(
+        '<section><small>CODEFACTORY · TEKNISK FORSØK 01</small><h2>Overlevering etter standup</h2><p>Synlige åpne oppgaver gikk fra 0 av 6 til 6 av 6. Feilaktige kvitteringer gikk fra 18 av 18 til 0 av 18. Alle 6 gyldige kvitteringer ble bevart.</p><p>Syntetiske tester i fem prosjektkanaler og Felles. Ingen måling av brukertilfredshet. Neste spørsmål er om du finner oppgaven etter neste standup.</p><a href="https://github.com/birgerlie/CodeFactory/blob/main/test_cycle.py">Se testene</a></section>'
+    )
     for p, (_, tasks, hyp) in TRACKS.items():
         name = p.split("/")[1]
         info = learning(p)

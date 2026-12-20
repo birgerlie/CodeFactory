@@ -111,6 +111,9 @@ def claim(chat=True, api=False):
             db.execute("DELETE FROM runner")
             return {}
         db.execute("INSERT OR REPLACE INTO runner VALUES(1,CURRENT_TIMESTAMP)")
+        import requestflow
+
+        requestflow.tick(db)
         row = db.execute(
             """UPDATE codex_jobs SET state='kjører',started=CURRENT_TIMESTAMP,ticket=?
         WHERE id=(SELECT min(id) FROM codex_jobs WHERE state='venter' AND (preference='auto' OR ?=1))
@@ -131,6 +134,10 @@ def finish(job, ticket, body, ok, used="ukjent"):
         WHERE id=? AND ticket=? AND state='kjører' RETURNING project,mode,discussion,focus""",
             (body, "ferdig" if ok else "feilet", used, job, ticket),
         ).fetchone()
+        import requestflow
+
+        if row and requestflow.evaluate(db, job, body, ok):
+            return
         if ok and row:
             board.received(db, job)
         if not row:
@@ -230,6 +237,12 @@ async def runner(r):
         if data["op"] == "claim":
             job = claim(data.get("chat", True) is True, data.get("api") is True)
             if job:
+                import requestflow
+
+                review = requestflow.context(job)
+                if review:
+                    job["context"] = review
+                    return JSONResponse(job)
                 team = teams.team(job["project"])
                 team.pop("standup_board", None)
                 prs = team.pop("open_prs")

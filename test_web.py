@@ -222,3 +222,28 @@ class WebTests(unittest.TestCase):
             self.assertEqual(session["model"], "gpt-live-1.1")
             self.assertEqual(session["audio"]["output"]["voice"], voice.VOICES["qa"])
             self.assertNotIn(b"mock", res.body)
+
+    def test_stranger_cannot_close_a_task(self):
+        import board
+
+        e = f.post("Felles", "qa", "all", "standup", "standup", "Mål")
+        board.update(
+            {"event": e, "role": "qa", "action": "assign", "body": "Viktig jobb"}
+        )
+        before = f.inbox("Felles")
+        data = {
+            "event": e,
+            "role": "qa",
+            "action": "complete",
+            "kind": "followup",
+            "revision": 1,
+            "csrf": "fake",
+        }
+        self.assertEqual(
+            self.client.post(
+                "/owner", data=data, headers={"Origin": self.web.URL}
+            ).status_code,
+            403,
+        )
+        self.assertEqual(before, f.inbox("Felles"))
+        self.assertIn("Viktig jobb", board.pending())

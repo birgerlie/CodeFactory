@@ -449,6 +449,7 @@ def mcp_app(remote=None, **options):
     from mcp.server.fastmcp import FastMCP
 
     from board import board
+    from buildqueue import build_queue
     from discovery import brief
     from forum import forum
     from learning import learning
@@ -465,6 +466,7 @@ def mcp_app(remote=None, **options):
         board,
         forum,
         learning,
+        build_queue,
         brief,
         team,
         portfolio,

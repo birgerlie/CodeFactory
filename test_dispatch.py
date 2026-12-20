@@ -130,5 +130,12 @@ class TestDispatch(unittest.TestCase):
         step = board.board("birgerlie/CNE")[-1]["steps"][0]
         self.assertTrue(step["received"])
         self.assertFalse(step["completed"])
-        board.update({"event": first, "role": "qa", "action": "complete"})
+        board.update(
+            {
+                "event": first,
+                "role": "qa",
+                "action": "complete",
+                "revision": step["revision"],
+            }
+        )
         self.assertIn("Fulgt opp", forum.render("token"))

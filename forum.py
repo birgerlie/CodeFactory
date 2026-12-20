@@ -55,7 +55,7 @@ def respond(form):
         f.record(db, channel, topic, "birger", "all", kind, form["body"].strip())
 
 
-def render(token):
+def render(token, selected=None):
     def opts(items):
         return "".join(
             f'<option value="{h(k)}">{h(v)}</option>' for k, v in items.items()
@@ -96,7 +96,7 @@ def render(token):
         )
         + "</nav>",
         voice_panel,
-        board.render(token),
+        board.render(token, selected),
         "<section><b>Ny tråd</b><br>"
         + start
         + '<select name="channel" aria-label="Kanal">'

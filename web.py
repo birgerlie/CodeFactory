@@ -26,8 +26,11 @@ import dispatch
 import factory as f
 import forum
 import learning
+import outreach
 import overview
+import pilotgate
 import portfolio
+import requestflow
 import teams
 import voice
 
@@ -125,7 +128,7 @@ async def home(r):
         content = content.replace("</h1>", "</h1>" + dispatch.panel(token))
     content = content.replace(
         "</h1>",
-        '</h1><a href="/learn">Brukerinnsikt og forsøk</a>　·　<a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
+        f'</h1><a href="/requests">Produktstyret{requestflow.attention()}</a> · <a href="/learn">Brukerinnsikt og forsøk</a>　·　<a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
         + discovery.panel(token),
     )
     controls = (
@@ -223,6 +226,9 @@ async def write(r):
         r.session.clear()
         return RedirectResponse("/", 303)
     try:
+        if form["kind"] == "request":
+            requestflow.change(form)
+            return RedirectResponse("/requests", 303)
         if form["kind"] == "cycle":
             try:
                 return RedirectResponse(learning.change(form), 303)
@@ -233,7 +239,26 @@ async def write(r):
                     400,
                 )
         if form["kind"] == "followup":
-            board.update(form)
+            try:
+                board.update(form)
+            except (KeyError, ValueError):
+                return panel(
+                    "Oppdater tavlen",
+                    '<p>Kontroller at oppgaven fortsatt er den samme. Ingen endring lagret.</p><a href="/forum">Til tavlen</a>',
+                )
+            if form["action"] == "complete":
+                try:
+                    path = outreach.offer(
+                        "birgerlie/CodeFactory",
+                        "standup-board",
+                        OWNER,
+                        f"standup:{form['event']}:{form['role']}:{form['revision']}",
+                        "owner",
+                    )["path"]
+                    if path:
+                        r.session["offer"] = path
+                except (ValueError, outreach.Throttled):
+                    pass
             return RedirectResponse("/forum", 303)
         if form["kind"] == "forum":
             forum.respond(form)
@@ -341,6 +366,14 @@ async def lifespan(app):
         yield
 
 
+async def requests_page(r):
+    if not owner(r):
+        return denied()
+    return HTMLResponse(
+        requestflow.page(r.session.setdefault("csrf", secrets.token_urlsafe()))
+    )
+
+
 async def learn_page(r):
     if not owner(r):
         return denied()
@@ -352,9 +385,18 @@ async def learn_page(r):
 async def forum_page(r):
     if not owner(r):
         return denied()
-    return HTMLResponse(
-        forum.render(r.session.setdefault("csrf", secrets.token_urlsafe()))
+    path = r.session.pop("offer", None)
+    html = forum.render(
+        r.session.setdefault("csrf", secrets.token_urlsafe()),
+        r.query_params.get("event"),
     )
+    if path:
+        html = html.replace(
+            "</h1>",
+            f'</h1><section>Oppgaven er fullført. <a href="{escape(path)}">Hva kunne vi gjort bedre på tavlen?</a> · Frivillig</section>',
+            1,
+        )
+    return HTMLResponse(html)
 
 
 async def dot(r):
@@ -377,6 +419,10 @@ async def voice_js(r):
 
 
 routes = [
+    *outreach.routes,
+    *pilotgate.routes,
+    Route("/requests", requests_page),
+    Route("/pilot/ready", requestflow.ready, methods=["POST"]),
     Route("/voice", voice.play, methods=["POST"]),
     Route("/voice.js", voice_js),
     Route("/learn", learn_page),
@@ -410,7 +456,7 @@ site.add_middleware(
 async def app(scope, receive, send):
     if scope["type"] == "http":
         if (
-            not scope["path"].startswith(("/f/", "/receipt/"))
+            not scope["path"].startswith(("/f/", "/receipt/", "/ask/"))
             and scope["path"]
             not in {
                 "/",
@@ -423,6 +469,11 @@ async def app(scope, receive, send):
                 "/hook",
                 "/runner",
                 "/learn",
+                "/requests",
+                "/pilot/check",
+                "/pilot/used",
+                "/pilot/ready",
+                "/pilot/feedback",
                 "/forum",
                 "/dot",
                 "/pulse",

@@ -1,5 +1,6 @@
 """A standup is an event. Receipts never imply the reported task was completed."""
 
+import json
 from html import escape as h
 
 import factory as f
@@ -11,6 +12,17 @@ def init(db):
       event INTEGER,role TEXT,received TEXT,detail TEXT,completed TEXT,PRIMARY KEY(event,role))""")
     db.execute("""CREATE TABLE IF NOT EXISTS delivered(
       job INTEGER,event INTEGER,role TEXT,PRIMARY KEY(job,event,role))""")
+
+    db.execute("""CREATE TABLE IF NOT EXISTS delivery_snapshot(
+      job INTEGER,event INTEGER,role TEXT,revision INTEGER NOT NULL, PRIMARY KEY(job,event,role))""")
+    if "revision" not in {r[1] for r in db.execute("PRAGMA table_info(followup)")}:
+        db.execute(
+            "ALTER TABLE followup ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"
+        )
+
+
+def is_open(step):
+    return bool(step["detail"]) and not step["completed"]
 
 
 def board(project: str = "Felles") -> list[dict]:
@@ -24,7 +36,7 @@ def board(project: str = "Felles") -> list[dict]:
         for c in channels:
             for row in db.execute(
                 """SELECT id,project,topic,actor,body,created FROM events WHERE project=? AND kind='standup'
-              AND (id=(SELECT max(id) FROM events WHERE project=? AND kind='standup') OR EXISTS(SELECT 1 FROM followup WHERE event=events.id AND completed IS NULL)) ORDER BY id DESC""",
+              AND (id=(SELECT max(id) FROM events WHERE project=? AND kind='standup') OR EXISTS(SELECT 1 FROM followup WHERE event=events.id AND detail IS NOT NULL AND completed IS NULL)) ORDER BY id DESC""",
                 (c, c),
             ):
                 steps = [
@@ -42,7 +54,13 @@ def context(job):
     with f.database() as db:
         init(db)
         selected = []
-        for r in rows:
+        # The runner truncates JSON after 24,000 characters. Never receipt an omitted item.
+        for r in sorted(
+            rows,
+            key=lambda row: (
+                not any(is_open(x) and x["role"] == job["mode"] for x in row["steps"])
+            ),
+        ):
             relevant = [
                 x for x in r["steps"] if x["role"] == job["mode"] and not x["completed"]
             ]
@@ -54,9 +72,17 @@ def context(job):
                     "followup": [x["detail"] for x in relevant if x["detail"]],
                 }
             )
+            if len(json.dumps(selected, ensure_ascii=False)) > 14000:
+                selected.pop()
+                continue
             db.execute(
-                "INSERT OR IGNORE INTO delivered VALUES(?,?,?)",
-                (job["id"], r["id"], job["mode"]),
+                "INSERT OR IGNORE INTO delivery_snapshot(job,event,role,revision) VALUES(?,?,?,?)",
+                (
+                    job["id"],
+                    r["id"],
+                    job["mode"],
+                    relevant[0]["revision"] if relevant else 0,
+                ),
             )
     return selected
 
@@ -65,7 +91,9 @@ def received(db, job):
     init(db)
     db.execute(
         """INSERT INTO followup(event,role,received)
-     SELECT event,role,CURRENT_TIMESTAMP FROM delivered WHERE job=?
+     SELECT d.event,d.role,CURRENT_TIMESTAMP FROM delivery_snapshot d
+     LEFT JOIN followup current ON current.event=d.event AND current.role=d.role
+     WHERE d.job=? AND current.completed IS NULL AND d.revision=coalesce(current.revision,0)
      ON CONFLICT(event,role) DO UPDATE SET received=CURRENT_TIMESTAMP""",
         (job,),
     )
@@ -90,15 +118,15 @@ def update(form):
             if not text or len(text) > 350:
                 raise ValueError()
             db.execute(
-                """INSERT INTO followup(event,role,detail) VALUES(?,?,?)
-             ON CONFLICT(event,role) DO UPDATE SET detail=excluded.detail,received=NULL,completed=NULL""",
+                """INSERT INTO followup(event,role,detail,revision) VALUES(?,?,?,1)
+             ON CONFLICT(event,role) DO UPDATE SET detail=excluded.detail,received=NULL,completed=NULL,revision=followup.revision+1""",
                 (event, role, text),
             )
             msg = f"Oppfølging av #{event} til {MODES[role]} · {text}"
         elif form["action"] == "complete":
             if not db.execute(
-                "UPDATE followup SET completed=CURRENT_TIMESTAMP WHERE event=? AND role=? AND detail IS NOT NULL AND completed IS NULL",
-                (event, role),
+                "UPDATE followup SET completed=CURRENT_TIMESTAMP WHERE event=? AND role=? AND detail IS NOT NULL AND completed IS NULL AND revision=?",
+                (event, role, int(form["revision"])),
             ).rowcount:
                 raise ValueError()
             msg = (
@@ -109,7 +137,31 @@ def update(form):
         f.record(db, row["project"], row["topic"], "birger", role, "note", msg)
 
 
-def render(csrf):
+def pending():
+    from dispatch import MODES
+
+    items = [(r, x) for r in board() for x in r["steps"] if is_open(x)]
+    out = [
+        '<section aria-label="Åpne oppfølginger" id="followups">',
+        f"<b>Åpne oppfølginger · {len(items)}</b>",
+    ]
+    if not items:
+        out.append(
+            '<p>Ingen tildelte oppgaver står åpne. <a href="/forum">Se standuptavlen</a></p>'
+        )
+    for r, x in sorted(
+        items,
+        key=lambda pair: (bool(pair[1]["received"]), pair[0]["id"], pair[1]["role"]),
+    ):
+        e = r["id"]
+        status = "Mottatt · fortsatt åpen" if x["received"] else "Venter på mottak"
+        out.append(
+            f"""<p><strong>{h(x["detail"])}</strong><br><small>{h(r["project"])} · {h(MODES.get(x["role"], x["role"]))} · {status}</small> · <a href="/forum?event={e}#standup-{e}">Vis referat #{e}</a></p>"""
+        )
+    return "".join(out) + "</section>"
+
+
+def render(csrf, selected=None):
     from dispatch import MODES
 
     out = [
@@ -118,9 +170,9 @@ def render(csrf):
     for r in board():
         event = r["id"]
         form = f'<form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="followup"><input type="hidden" name="event" value="{event}">'
-        opened = sum(bool(x["detail"] and not x["completed"]) for x in r["steps"])
+        opened = sum(bool(is_open(x)) for x in r["steps"])
         out.append(
-            f"""<details><summary>#{event} · {h(r["project"])} · {opened} åpne · {sum(bool(x["received"]) for x in r["steps"])} bekreftede rolleleveranser</summary><p>{h(r["body"])}</p><small>Tilgjengelig · {h(r["created"])} UTC. Mottatt betyr at rollen svarte etter at referatet ble gitt som kontekst.</small>"""
+            f"""<details id="standup-{event}" {"open" if selected == str(event) else ""}><summary>#{event} · {h(r["project"])} · {opened} åpne · {sum(bool(x["received"]) for x in r["steps"])} bekreftede rolleleveranser</summary><p>{h(r["body"])}</p><small>Tilgjengelig · {h(r["created"])} UTC. Mottatt betyr at rollen svarte med den aktuelle tildelingen i konteksten. Du markerer selv når oppgaven er fulgt opp.</small>"""
         )
         for x in r["steps"]:
             role = x["role"]
@@ -134,10 +186,10 @@ def render(csrf):
             out.append(
                 f"<p><b>{h(MODES[role])}</b> · {state} · {h(x['detail'] or 'Referat')}</p>"
             )
-            if x["detail"] and not x["completed"]:
+            if is_open(x):
                 out.append(
                     form
-                    + f'<input type="hidden" name="role" value="{h(role)}"><button name="action" value="complete">Marker fulgt opp</button></form>'
+                    + f'<input type="hidden" name="revision" value="{x["revision"]}"><input type="hidden" name="role" value="{h(role)}"><button name="action" value="complete">Marker fulgt opp</button></form>'
                 )
         out.append(
             form

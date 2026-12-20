@@ -33,7 +33,10 @@ header{color:#086757;font-weight:800;letter-spacing:2px}h2{font-size:21px;margin
         + str(len(projects))
         + " aktive prosjektmapper</small>"
     )
+    import board
     import portfolio
+
+    out.append(board.pending())
 
     out.append(portfolio.render())
     issues = 0
