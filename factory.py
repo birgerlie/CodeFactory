@@ -462,9 +462,10 @@ def mcp_app(remote=None, **options):
         feedback,
         graph,
     ):
-        if remote and fn not in (catalog,library):
+        if remote and fn not in (catalog, library):
             from bridge import proxy
-            app.tool()(proxy(fn,remote))
+
+            app.tool()(proxy(fn, remote))
         else:
             app.tool()(fn)
 
@@ -475,9 +476,10 @@ def mcp_app(remote=None, **options):
 
     return app
 
+
 def serve():
-    file=HOME/"remote.json"
-    config=json.loads(file.read_text()) if file.is_file() else None
+    file = HOME / "remote.json"
+    config = json.loads(file.read_text()) if file.is_file() else None
     mcp_app(config).run()
 
 

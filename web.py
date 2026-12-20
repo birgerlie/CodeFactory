@@ -172,7 +172,7 @@ async def callback(r):
         result = await provider.get("user", token=token)
         result.raise_for_status()
         account = result.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - never expose provider errors to the browser
         r.session.clear()
         return denied()
     r.session.clear()

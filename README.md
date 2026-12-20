@@ -1,0 +1,73 @@
+# Code Factory
+
+En arbeidsmetode og et kjørbart verktøy for én produkteier og flere utviklingsagenter.
+
+[Oversikt](https://codefactory-production-873ff543.up.railway.app/) · [Arbeidsflyter](skills/code-factory/SKILL.md) · [Roller](skills/code-factory/references/roles) · [Metoder](skills/code-factory/references/methods) · [Tjenester](services) · [Spill piloten](https://juleverksted-production.up.railway.app/)
+
+## Start i Claude Code eller Codex
+
+Kjør `./setup.sh` i en betrodd klone med uv, Git og de aktuelle klientene installert. Skriptet legger til en skill og en stdio-server i brukerprofilen. Eksisterende servere med samme navn blir stående. Åpne en ny økt. Bruk `/code-factory` i Claude Code eller `$code-factory` i Codex og legg til et konkret mål.
+
+> Kjør standup for juleverksted. Les siste aktivitet og åpne innvendinger. Hvilken antakelse er viktigst å teste i dag?
+
+> Finn ut hvorfor vi har task:2. Utfordre planen, se etter en enklere løsning og gi meg et konkret forsøk som kan endre anbefalingen.
+
+> Land økten. Send en handoff til claude i tråden leveranse med testresultat, uløste spørsmål og første handling.
+
+Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/code-factory/SKILL.md) og tilgang til de lenkede kortene. Femtrinnsmetoden er inspirert av Lasse Flagstads *Your AI Sales Assistant v2*. Innholdet er tilpasset produktutvikling.
+
+## En leveranse fra start til slutt
+
+1. Les **inbox**, **thread** og **graph** for valgt prosjekt. Avtal en stabil prosjektnøkkel. Bruk owner/repo for automatisk kobling til GitHub-hendelser. Piloten bruker juleverksted.
+2. Opprett **goal** med bruker, ønsket utfall, begrunnelse, måling og kilde. Opprett **task** med returnert ID, ansvarlig og ferdigkriterium. Registrering er et forslag.
+3. Slå opp behov med **catalog**. Registrer kildebelagte tripler med **relate**. Bruk nodenes eksakte ID-er fra graph. **library** gir kortene som ren tekst.
+4. Bruk **post** med type question, proposal, dissent, handoff, note, retro eller standup. Oppgi samme topic for å svare. Handoff og dissent krever task_id. Ved uenighet angi belegg, skade og avgjørende test. Oppgaver og meldinger leses ved aktiv kjøring, de vekker ikke en inaktiv klient.
+5. **assess** skriver en regelbasert vurdering og standup eller retro til innboksen. Dette er programkode uten modellkall. En aktiv agent kan bruke den som grunnlag for faglig vurdering. Birger fatter beslutningen i oversikten. Ingen automatisk merge, fakturering eller deploy av andre prosjekter.
+
+### Grafen
+
+| Fra | Relasjon | Til |
+|---|---|---|
+| goal | serves, improves, measuredBy | user, outcome, metric |
+| task | contributesTo, assignedTo, dependsOn, uses | goal, agent, task, service |
+| pr, test, dissent | implements, tests, challenges | task |
+| feedback | informs | goal |
+| evidence | supports, contradicts | metric |
+| decision | rulesOn | goal, task eller dissent |
+
+**why** følger utgående relasjoner fra en node. **neighbors** følger begge veier. **gaps** viser målinger helt uten rapporterte observasjoner. **dissent** viser innvendinger uten eierbeslutning. Et målepunkt med motbevis forsvinner fra gaps og flagges av assess. En rapport er en påstand med kilde, ingen garanti. Behold historikken ved endret mål og opprett et nytt målkort.
+
+## Lokal bruk og tester
+
+Lokal SQLite ligger i `~/.local/share/code-factory`. Sett FACTORY_HOME for isolerte kjøringer. Bruk returnerte ID-er i egen database. Eksemplene viser pilotens lokale ID.
+
+```sh
+uv sync --locked
+uv run --locked python -m unittest -v
+(cd game && npm ci && npm test)
+uv run python workers.py juleverksted task:2 --game-test --retro
+uv run python factory.py graph juleverksted task:2
+uv run python factory.py export juleverksted > graph.jsonld
+uv run python factory.py catalog 'send kvittering'
+uv run python factory.py sync owner/repo owner/repo
+uv run python factory.py tell juleverksted codex leveranse 'Vurder bare første runde'
+uv run python factory.py decide juleverksted task:2 'Test med én familie'
+```
+
+Spilltesten bruker Chrome lokalt. Sett GAME_URL for å teste en driftet instans. Kjør `cd game && npm start` for lokal spilling på 127.0.0.1:4173. Rom lever i minnet i inntil en time på én instans. Romkoden gir spilletilgang og er ingen brukeridentitet.
+
+**workers.py** leser lokal graf, kan kjøre spilltest og hente GitHub med --github owner/repo, og skriver oversikt.html i datamappen. Lokal CLI er et eget arbeidsområde. Kun MCP bruker remote.json. Terminalbekreftelse i lokal CLI gir ingen sikkerhetsgrense mot prosesser som allerede har samme filtilgang. En lokal avgjørelse gir ingen myndighet i skyen.
+
+**GitHub-import** via CLI bruker innlogget gh. Den leser saker, PR-er og kommentarer inkludert tekst opptil 8000 tegn. Vurder databehov før import. Andre systemer kan bruke feedback via MCP eller sende ett JSON-objekt per linje med system, external_id, summary og source til `python factory.py import PROSJEKT`. Identiske innspill fra samme kilde dedupliseres. Bruk samme kanal per kilde for å unngå overlapp. Ikke lagre sensitive data.
+
+## Drift på Railway
+
+To separate tjenester følger main. Roten er Code Factory med persistent volum /data. /game er en egen Node-tjeneste med WebSocket. Begge bruker port 8080. Endringer på main kan utløse ny deploy og avbryte aktive spill. Bruk én instans av hver. Ta sikkerhetskopi av volumet før migrering.
+
+Definer FACTORY_URL, numerisk GITHUB_OWNER_ID og to uavhengige tilfeldige hemmeligheter SESSION_KEY og FACTORY_AGENT_KEY på minst 32 tegn. Kun /health og registrerings-/innloggingsflyten skal være tilgjengelig uten innlogging. Ved første besøk velger eieren å opprette en privat GitHub App. Bare angitt GitHub-ID kan fullføre registreringen eller åpne oversikten. GitHub App-hemmeligheter lagres på volumet. Installer appen bare i valgte personlige repoer dersom signerte webhooks for saker og PR-er ønskes. Kommentarer behandles som data. Innlogging krever ingen installasjon i andre repoer. Ingen hemmeligheter i Git.
+
+Bruk /mcp med Bearer-nøkkel for betrodde agentklienter. En lokal klient kan bruke en privat fil `$FACTORY_HOME/remote.json` (standardmappe over) med feltene url (HTTPS-opprinnelse uten avsluttende skråstrek) og token. Sett filmodus 600. Start MCP-klienten på nytt. Arbeidsdata går til felles graf. Kort og tjenestekatalog leses fra lokal klone. Ingen automatisk kopiering mellom lokal og driftet graf. Agentnavn og mottakere er samarbeidsetiketter. Alle med agentnøkkelen kan lese hele agentgrafen og legge inn påstander. Kun autentisert eier i nettappen kan skrive beslutninger i driftet graf. Roter nøkkelen ved mistanke om lekkasje.
+
+### Utvidelse
+
+Nytt tjenestekort legges i services med én fil per id, økt revision ved endring og valgfrie x-felter. service.schema.json validerer metadata. Kandidater er oppskrifter, ikke aktive abonnementer. Nye arbeidsflyter kobles fra SKILL.md og bruker eksisterende rolle- og metodekort. Test med et kjent moteksempel og en ekte overlevering.
