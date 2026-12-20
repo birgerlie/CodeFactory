@@ -31,8 +31,11 @@ header{color:#086757;font-weight:800;letter-spacing:2px}h2{font-size:21px;margin
         + datetime.now().astimezone().strftime("%d.%m.%Y %H:%M %Z")
         + " · "
         + str(len(projects))
-        + " prosjekter</small>"
+        + " aktive prosjektmapper</small>"
     )
+    import portfolio
+
+    out.append(portfolio.render())
     issues = 0
     for p in projects:
         for n in graph(p, mode="dissent"):
@@ -56,7 +59,7 @@ header{color:#086757;font-weight:800;letter-spacing:2px}h2{font-size:21px;margin
             )
         for e in [
             i for i in items if i["recipient"] == "birger" and i["kind"] != "dissent"
-        ][:3]:
+        ][:1]:
             out.append(
                 "<p><b>Til deg · " + h(e["actor"]) + "</b> " + h(e["body"]) + "</p>"
             )

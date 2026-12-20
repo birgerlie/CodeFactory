@@ -22,6 +22,7 @@ from starlette.routing import Mount, Route
 
 import factory as f
 import overview
+import portfolio
 
 URL = os.environ["FACTORY_URL"].rstrip("/")
 OWNER = os.environ["GITHUB_OWNER_ID"]
@@ -107,6 +108,11 @@ async def home(r):
             '<p>Mål, beslutninger og aktivitet på tvers av prosjekter.</p><a href="/login">Logg inn med GitHub</a>',
         )
     content = await run_in_threadpool(overview.page)
+    if r.session.get("sync_error"):
+        content = content.replace(
+            "</h1>",
+            "</h1><article>GitHub kunne ikke oppdateres. Sjekk tidspunktet på siste oversikt.</article>",
+        )
     token = r.session.setdefault("csrf", secrets.token_urlsafe())
     controls = (
         '''<section><details><summary>Melding eller eierbeslutning</summary>
@@ -179,6 +185,17 @@ async def callback(r):
     if str(account.get("id")) != OWNER:
         return denied()
     r.session["owner"] = OWNER
+    if token.get("access_token"):
+        try:
+            await portfolio.refresh(token["access_token"], OWNER)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            print(
+                "GitHub sync failed",
+                type(exc).__name__,
+                str(exc)[:70] if type(exc) is ValueError else "",
+                flush=True,
+            )
+            r.session["sync_error"] = True
     return RedirectResponse("/", 303)
 
 
@@ -225,6 +242,10 @@ async def hook(r):
     ):
         return denied()
     data = json.loads(body)
+    if str(
+        data.get("repository", {}).get("owner", {}).get("id")
+    ) == OWNER and not data.get("comment"):
+        portfolio.update(data)
     item = data.get("comment") or data.get("pull_request") or data.get("issue")
     if (
         item
