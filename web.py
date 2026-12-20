@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
+import dispatch
 import factory as f
 import overview
 import portfolio
@@ -115,6 +116,8 @@ async def home(r):
             "</h1><article>GitHub kunne ikke oppdateres. Sjekk tidspunktet på siste oversikt.</article>",
         )
     token = r.session.setdefault("csrf", secrets.token_urlsafe())
+    if os.environ.get("RUNNER_KEY"):
+        content = content.replace("</h1>", "</h1>" + dispatch.panel(token))
     controls = (
         '''<section><details><summary>Melding eller eierbeslutning</summary>
     <form method="post" action="/owner"><input type="hidden" name="csrf" value="'''
@@ -210,6 +213,22 @@ async def write(r):
         r.session.clear()
         return RedirectResponse("/", 303)
     try:
+        if form["kind"] == "codex" and os.environ.get("RUNNER_KEY"):
+            dispatch.request(
+                form["project"],
+                form["mode"],
+                form.get("focus", ""),
+                form.get("preference", "auto"),
+            )
+            return RedirectResponse("/", 303)
+        if form["kind"] == "toggle":
+            with f.database() as db:
+                dispatch.init(db)
+                db.execute(
+                    "INSERT OR REPLACE INTO switches VALUES('auto',?)",
+                    (int(form["enabled"] == "1"),),
+                )
+            return RedirectResponse("/", 303)
         project, node, body = [form[k] for k in ("project", "node", "body")]
         with f.database() as db:
             if form["kind"] == "decision":
@@ -250,6 +269,16 @@ async def hook(r):
     ):
         return PlainTextResponse("ok")
     teams.receive(data)
+    if repo.get("private") and data.get("action") == "opened":
+        pr = data.get("pull_request")
+        entry = pr or data.get("issue")
+        if entry and not entry.get("draft"):
+            dispatch.automatic(
+                repo["full_name"],
+                "review" if pr else "feedback",
+                "open:" + str(entry["number"]),
+                "Vurder #" + str(entry["number"]),
+            )
     if str(
         data.get("repository", {}).get("owner", {}).get("id")
     ) == OWNER and not data.get("comment"):
@@ -293,6 +322,7 @@ routes = [
     Route("/owner", write, methods=["POST"]),
     Route("/logout", write, methods=["POST"]),
     Route("/hook", hook, methods=["POST"]),
+    Route("/runner", dispatch.runner, methods=["POST"]),
     Mount("/", app=mcp.streamable_http_app()),
 ]
 site = Starlette(routes=routes, lifespan=lifespan)
@@ -317,6 +347,7 @@ async def app(scope, receive, send):
             "/owner",
             "/logout",
             "/hook",
+            "/runner",
         } and (
             scope["path"] != "/mcp"
             or not hmac.compare_digest(

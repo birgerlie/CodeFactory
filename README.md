@@ -75,3 +75,13 @@ Nytt tjenestekort legges i services med én fil per id, økt revision ved endrin
 ## Repoagenter og CI
 
 `teams.py` definerer mandat og omfang. Hold listen lik GitHub-installasjonen. Porteføljen, spørringene, CI-webhookene og team-oppslagene er avgrenset til de fem oppførte repoene. Hent `team(project="birgerlie/CNE")` fra MCP og bruk `inbox` med samme prosjektnavn. Ukjent eller ufullstendig CI krever ny kontroll. GitHub-appen trenger lesetilgang til Checks, Commit statuses og Actions for CI. Aktiver Check run, Status og Workflow run. Den henter statuser ved innlogging. Velg Oppdater fra GitHub ved ny head, omkjøringer eller manglende hendelser. En feilet sjekk lager et deduplisert undersøkelsesspørsmål, ikke en automatisk kodeendring. Status på hovedgrenen omfatter også deploysignaler. Rapportene er ikke en godkjenning for merge.
+
+## Codex på Railway
+
+Tjenesten codex-runner har separat volum på /codex, egen versjonsfestet kilde under runner/ og ingen offentlig nettverksinngang. Hold RUNNER_KEY lik på web og runner. Bruk bare private, betrodde repoer. Kjør `python build_roles.py` ved endrede rolle- eller metodekort, test pakken og velg ny revidert commit eksplisitt for kjøreren.
+
+Fra innlogget Railway CLI på egen maskin kan eieren bruke `railway ssh -s codex-runner -- codex login --device-auth` og fullføre OpenAI-innlogging selv. Bruk aldri chatten til koder eller nøkler. Alternativt kan eieren sette CODEX_API_KEY kun på codex-runner i Railway. Hold volum, sikkerhetskopier og deployrettigheter private. Avslutt med `railway ssh -s codex-runner -- codex logout` og fjern API-nøkkelen dersom all kjøring skal stoppe.
+
+Automatisk tilgang velger ChatGPT først, deretter betalt API ved manglende innlogging eller gjenkjent utløpt økt. API kjøres med separat midlertidig CODEX_HOME. Ved kvote- og driftsfeil stoppes oppdraget. Valget betalt API direkte krever konfigurert nøkkel. Oppdragsloggen viser forsøkt tilgang. En feil er ingen bekreftelse på fakturering. Uten tilgang utløper ventende oppdrag etter én time.
+
+Eier kan be én rolle eller et repoteam om en vurdering. Rollene får mandat, CI-metadata, PR- og sakstitler og siste relevante overleveringer. De kjører sekvensielt og har ingen kodeutsjekk, verktøy for lokale kommandoer eller deployrettigheter. Automatisk analyse er av som standard. Hvis aktivert, kan åpnet sak, ny PR uten utkaststatus og rapportert feil utløse inntil fem automatiske rollekjøringer per UTC-døgn totalt. Manuelle kjøringer teller separat. Et team starter flere oppdrag. Pausing stopper nye automatiske oppdrag. Det er ingen pengegrense i appen.

@@ -107,3 +107,30 @@ class WebTests(unittest.TestCase):
             )
             self.assertEqual(response.status_code, 200)
         self.assertEqual(len(f.inbox("birgerlie/Day2")), 1)
+
+    def test_railway(self):
+        self.assertEqual(
+            self.client.post("/runner", json={"op": "claim"}).status_code, 403
+        )
+        import dispatch
+
+        dispatch.request("birgerlie/CNE", "qa")
+        with patch.dict(os.environ, RUNNER_KEY="y" * 40):
+            headers = {"Authorization": "Bearer " + "y" * 40}
+            job = self.client.post(
+                "/runner", json={"op": "claim"}, headers=headers
+            ).json()
+            self.assertEqual(job["context"]["project"], "birgerlie/CNE")
+            r = self.client.post(
+                "/runner",
+                json={
+                    "op": "finish",
+                    "ticket": job["ticket"],
+                    "id": job["id"],
+                    "ok": True,
+                    "body": "test",
+                },
+                headers=headers,
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(f.inbox("birgerlie/CNE")[0]["actor"], "codex-qa")

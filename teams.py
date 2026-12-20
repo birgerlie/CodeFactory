@@ -213,6 +213,10 @@ def receive(data):
                     (json.dumps(x), name, num),
                 )
     route(name, sha, job, status, url)
+    if repo.get("private") and classify({job: status}) == "Feil":
+        import dispatch
+
+        dispatch.automatic(name, "qa", "failure:" + sha, f"{job} · {status} · {sha}")
 
 
 def badge(obj):
