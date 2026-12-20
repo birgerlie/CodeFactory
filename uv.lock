@@ -169,6 +169,7 @@ dependencies = [
     { name = "itsdangerous" },
     { name = "jsonschema" },
     { name = "mcp" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "starlette" },
     { name = "uvicorn" },
 ]
@@ -180,6 +181,7 @@ requires-dist = [
     { name = "itsdangerous", specifier = ">=2,<3" },
     { name = "jsonschema", specifier = ">=4,<5" },
     { name = "mcp", specifier = ">=1.12,<2" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10,<3" },
     { name = "starlette", specifier = ">=0.47" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]

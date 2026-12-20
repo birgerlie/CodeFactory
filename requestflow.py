@@ -385,7 +385,7 @@ def change(form):
         )
 
 
-def page(csrf):
+def page(csrf, only=None, embedded=False):
     out = [
         learning.STYLE,
         '<nav><a href="/">Oversikt</a><a href="/learn">Forsøk</a><a href="/forum">Teamforum</a></nav><h1>Produktstyret</h1><p>Innsender først → tre med samme rolle eller profil → din beslutning. Bare «bedre» etter bruk teller. Uten fullt svar innen sju dager stenger testen.</p>',
@@ -407,14 +407,18 @@ def page(csrf):
             out.append(
                 "<section>Ingen innspill ennå. Etter at du fullfører en tavleoppgave, kan du foreslå en forbedring.</section>"
             )
+        if embedded:
+            out = []
         for r in rows:
             i = r["id"]
+            if only is not None and i != only:
+                continue
             s = r["stage"]
             t = pilotgate.results(db, i)
             expired = t["status"] == "expired" and s != "all"
             label = "Utløpt · ingen utvidelse" if expired else STAGES[s]
             out.append(
-                f"""<section><small>#{i} · {h(r["project"])} · {r["created"]} UTC</small><h2>{h(r["feature"])}</h2><b>{label}</b><p>{h(r["body"])}</p>"""
+                f"""<section id="request-{i}"><small>#{i} · {h(r["project"])} · {r["created"]} UTC</small><h2>{h(r["feature"])}</h2><b>{label}</b><p>{h(r["body"])}</p>"""
             )
             if not r["segment"]:
                 out.append("<p>Mangler profil for pilot.</p>")

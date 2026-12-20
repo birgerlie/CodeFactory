@@ -13,3 +13,28 @@ jobs:
       - run: pipx run --spec uv uv run --locked python -m unittest -v
       - run: npm ci && npm test
         working-directory: game
+  pilot:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'birgerlie/CodeFactory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      id-token: write
+    steps:
+      - name: Activate the reviewed pilot only on its tested Railway revision
+        shell: bash
+        run: |
+          set -eu
+          url=https://codefactory-production-873ff543.up.railway.app/pilot/deploy
+          for attempt in {1..26}; do
+            token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$url" | jq -er .value)
+            echo "::add-mask::$token"
+            status=$(curl -sS --max-time 12 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $token" -X POST "$url" || true)
+            echo "Pilot callback HTTP $status"
+            case "$status" in
+              200) exit 0 ;;
+              422) exit 1 ;;
+            esac
+            sleep 10
+          done
+          exit 1

@@ -21,6 +21,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 from starlette.routing import Mount, Route
 
 import board
+import delivery
 import discovery
 import dispatch
 import factory as f
@@ -131,6 +132,7 @@ async def home(r):
         f'</h1><a href="/requests">Produktstyret{requestflow.attention()}</a> · <a href="/learn">Brukerinnsikt og forsøk</a>　·　<a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
         + discovery.panel(token),
     )
+    content = content.replace("</h1>", "</h1>" + delivery.panel(token), 1)
     controls = (
         '''<section><details><summary>Melding eller eierbeslutning</summary>
     <form method="post" action="/owner"><input type="hidden" name="csrf" value="'''
@@ -226,6 +228,14 @@ async def write(r):
         r.session.clear()
         return RedirectResponse("/", 303)
     try:
+        if form["kind"] in ("rating", "resolve"):
+            delivery.action(form, r.session.get("opened"))
+            return RedirectResponse(
+                f"/requests#request-{delivery.RELEASE['request_id']}"
+                if form["kind"] == "rating"
+                else "/",
+                303,
+            )
         if form["kind"] == "request":
             requestflow.change(form)
             return RedirectResponse("/requests", 303)
@@ -366,6 +376,24 @@ async def lifespan(app):
         yield
 
 
+async def decision_page(r):
+    if not owner(r):
+        return denied()
+    try:
+        attempt = r.query_params["attempt"]
+        content = delivery.detail(
+            r.session["csrf"],
+            r.query_params["item"],
+            attempt,
+            r.headers.get("sec-fetch-user") == "?1"
+            and r.headers.get("sec-fetch-site") == "same-origin",
+        )
+        r.session["opened"] = attempt
+        return HTMLResponse(content, headers={"Cache-Control": "no-store"})
+    except (KeyError, ValueError):
+        return RedirectResponse("/", 303)
+
+
 async def requests_page(r):
     if not owner(r):
         return denied()
@@ -421,6 +449,8 @@ async def voice_js(r):
 routes = [
     *outreach.routes,
     *pilotgate.routes,
+    Route("/decision", decision_page),
+    Route("/pilot/deploy", delivery.deploy, methods=["POST"]),
     Route("/requests", requests_page),
     Route("/pilot/ready", requestflow.ready, methods=["POST"]),
     Route("/voice", voice.play, methods=["POST"]),
@@ -470,6 +500,8 @@ async def app(scope, receive, send):
                 "/runner",
                 "/learn",
                 "/requests",
+                "/decision",
+                "/pilot/deploy",
                 "/pilot/check",
                 "/pilot/used",
                 "/pilot/ready",

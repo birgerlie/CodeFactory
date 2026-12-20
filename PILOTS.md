@@ -23,3 +23,11 @@ Produktets server kontrollerer alltid rettigheter først, også ved bred utrulli
 ```
 
 Kjør `uv run --locked python -m unittest test_requestflow test_pilotgate test_outreach test_cycle` lokalt med midlertidige testdata.
+
+## Automatisk levering i CodeFactory
+
+Den første interne piloten gjelder beslutningslisten. Bygget kobles til forespørsel og oppgave i pilot_release.json. Utvikleren leverer kode, tester og manifest i repoet. Arbeidsflyten kjører på main. Railway bygger fra samme gren. Etter bestått verify henter en separat jobb et kortlivet GitHub OIDC-bevis uten hemmelig deploy-nøkkel eller skrivetilgang til repoet. Kun rett repo, arbeidsflyt, hendelse og aktiv Railway-revisjon kan åpne den innmeldte piloten. Forsøket har ingen generell rett til å skrive kode eller slå sammen PR-er.
+
+Ved senere grønne bygg beholdes samme forsøk og opprinnelig frist hvis pilotfilene er uendret. Endret pilotkode krever ny vurdering og sak. En stanset pilot starter ikke igjen ved omlevering. Kontroller aktiv status i Produktstyret. Stans der slår av visning og direktelenker neste gang de åpnes. Tidligere beslutninger beholdes.
+
+Mål åpning fra forsiden ved brukerstyrt navigasjon i samme origin, eller når eier sender inn en vurdering eller beslutning etter å ha åpnet saken. En sidevisning av forsiden alene teller ikke. Egen vurdering av forbedring lagres separat. Den eneste eierkontoen kan ikke fylle tre plasser i gruppefasen.
