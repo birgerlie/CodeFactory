@@ -1,0 +1,315 @@
+"""GitHub account login and protected Streamable HTTP for agent sessions."""
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+from contextlib import asynccontextmanager
+from html import escape
+from urllib.parse import urlsplit
+
+import httpx
+from authlib.integrations.starlette_client import OAuth
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from starlette.routing import Mount, Route
+
+import factory as f
+import overview
+
+URL = os.environ["FACTORY_URL"].rstrip("/")
+OWNER = os.environ["GITHUB_OWNER_ID"]
+KEY = os.environ["FACTORY_AGENT_KEY"]
+assert len(KEY) >= 32 and len(os.environ["SESSION_KEY"]) >= 32 and OWNER.isdigit()
+f.HOME.mkdir(parents=True, exist_ok=True)
+CREDS = f.HOME / "github-app.json"
+
+
+def creds():
+    return json.loads(CREDS.read_text()) if CREDS.exists() else {}
+
+
+def oauth():
+    c = creds()
+    return OAuth().register(
+        "github",
+        client_id=c["client_id"],
+        client_secret=c["client_secret"],
+        authorize_url="https://github.com/login/oauth/authorize",
+        access_token_url="https://github.com/login/oauth/access_token",
+        api_base_url="https://api.github.com/",
+        client_kwargs={
+            "code_challenge_method": "S256",
+            "token_endpoint_auth_method": "client_secret_post",
+        },
+    )
+
+
+def panel(title, body):
+    return HTMLResponse(
+        """<!doctype html><html lang="nb"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Code Factory</title><style>body{background:#f6f4ee;color:#163834;max-width:520px;margin:18vh auto;padding:24px;font:17px/1.6 system-ui}h1{font:54px Georgia;margin:20px 0}button,a{display:inline-block;text-decoration:none;background:#10594d;color:white;border:0;border-radius:12px;padding:14px 22px;font:inherit;cursor:pointer}small{font-weight:bold;letter-spacing:2px}</style><small>CODE FACTORY</small><h1>"""
+        + title
+        + "</h1>"
+        + body
+        + "</html>"
+    )
+
+
+def denied():
+    return PlainTextResponse("Ingen tilgang", 403)
+
+
+def owner(r):
+    return r.session.get("owner") == OWNER
+
+
+async def health(r):
+    return PlainTextResponse("ok")
+
+
+async def home(r):
+    if not owner(r):
+        if not creds():
+            state = secrets.token_urlsafe(32)
+            r.session["setup"] = state
+            manifest = {
+                "name": "CodeFactory-" + urlsplit(URL).hostname.split(".")[0][-8:],
+                "url": URL,
+                "public": False,
+                "redirect_url": URL + "/register",
+                "callback_urls": [URL + "/callback"],
+                "hook_attributes": {"url": URL + "/hook", "active": True},
+                "default_permissions": {"issues": "read", "pull_requests": "read"},
+                "default_events": [
+                    "issues",
+                    "issue_comment",
+                    "pull_request",
+                    "pull_request_review_comment",
+                ],
+            }
+            return panel(
+                "Koble til GitHub",
+                '<p>Registrer en privat GitHub-app på eierkontoen. Innlogging gir ingen andre tilgang. Velg eventuelt repoer for lesende tilbakemeldinger ved installasjon.</p><form method="post" action="https://github.com/settings/apps/new?state='
+                + state
+                + '"><input type="hidden" name="manifest" value="'
+                + escape(json.dumps(manifest))
+                + '"><button>Opprett GitHub-app</button></form>',
+            )
+        return panel(
+            "Din oversikt",
+            '<p>Mål, beslutninger og aktivitet på tvers av prosjekter.</p><a href="/login">Logg inn med GitHub</a>',
+        )
+    content = await run_in_threadpool(overview.page)
+    token = r.session.setdefault("csrf", secrets.token_urlsafe())
+    controls = (
+        '''<section><details><summary>Melding eller eierbeslutning</summary>
+    <form method="post" action="/owner"><input type="hidden" name="csrf" value="'''
+        + token
+        + '''">
+    <p><input required name="project" placeholder="Prosjekt" aria-label="Prosjekt">
+    <select name="kind"><option value="note">Melding</option><option value="decision">Beslutning</option></select></p>
+    <p><input name="node" required placeholder="Tråd eller node-ID" aria-label="Tråd eller node-ID">
+    <input name="recipient" value="all" aria-label="Mottaker"></p>
+    <textarea name="body" required maxlength="8000" aria-label="Innhold"></textarea>
+    <button>Lagre</button></form></details>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="'''
+        + token
+        + """"><button>Logg ut</button></form></section>"""
+    )
+    return HTMLResponse(content.replace("</html>", controls + "</html>"))
+
+
+async def register(r):
+    state = r.session.pop("setup", None)
+    code = r.query_params.get("code", "")
+    if (
+        creds()
+        or not state
+        or r.query_params.get("state") != state
+        or not re.fullmatch("[A-Za-z0-9_-]{5,256}", code)
+    ):
+        return denied()
+    async with httpx.AsyncClient(timeout=15) as http:
+        res = await http.post(
+            "https://api.github.com/app-manifests/" + code + "/conversions",
+            headers={"Accept": "application/vnd.github+json"},
+        )
+    if res.status_code != 201:
+        return denied()
+    app = res.json()
+    if str(app["owner"]["id"]) != OWNER:
+        return denied()
+    with CREDS.open("x") as file:
+        json.dump(
+            {
+                k: app[k]
+                for k in ("client_id", "client_secret", "webhook_secret", "slug")
+            },
+            file,
+        )
+    return RedirectResponse("/login", 303)
+
+
+async def login(r):
+    if not creds():
+        return RedirectResponse("/")
+    return await oauth().authorize_redirect(r, URL + "/callback")
+
+
+async def callback(r):
+    if not creds():
+        return denied()
+    try:
+        provider = oauth()
+        token = await provider.authorize_access_token(r)
+        result = await provider.get("user", token=token)
+        result.raise_for_status()
+        account = result.json()
+    except Exception:
+        r.session.clear()
+        return denied()
+    r.session.clear()
+    if str(account.get("id")) != OWNER:
+        return denied()
+    r.session["owner"] = OWNER
+    return RedirectResponse("/", 303)
+
+
+async def write(r):
+    if not owner(r) or r.headers.get("origin") != URL:
+        return denied()
+    form = await r.form()
+    if not r.session.get("csrf") or form.get("csrf") != r.session["csrf"]:
+        return denied()
+    if r.url.path == "/logout":
+        r.session.clear()
+        return RedirectResponse("/", 303)
+    try:
+        project, node, body = [form[k] for k in ("project", "node", "body")]
+        with f.database() as db:
+            if form["kind"] == "decision":
+                if not re.fullmatch("(task|goal|dissent):[0-9]+", node):
+                    raise ValueError()
+                f.existing(db, project, node)
+                i = f.record(db, project, node, "birger", "all", "decision", body)
+                db.execute(
+                    "INSERT INTO edges VALUES(?,?,?,?)",
+                    (i, f"decision:{i}", "rulesOn", node),
+                )
+            else:
+                f.record(db, project, node, "birger", form["recipient"], "note", body)
+    except (KeyError, ValueError):
+        return PlainTextResponse("Kontroller prosjekt og node-ID", 400)
+    return RedirectResponse("/", 303)
+
+
+async def hook(r):
+    secret = creds().get("webhook_secret")
+    if not secret:
+        return denied()
+    body = bytearray()
+    async for part in r.stream():
+        body.extend(part)
+        if len(body) > 4_000_000:
+            return PlainTextResponse("Too large", 413)
+    if not hmac.compare_digest(
+        "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(),
+        r.headers.get("x-hub-signature-256", ""),
+    ):
+        return denied()
+    data = json.loads(body)
+    item = data.get("comment") or data.get("pull_request") or data.get("issue")
+    if (
+        item
+        and data["action"] in ["opened", "created", "edited", "reopened"]
+        and str(data["repository"]["owner"]["id"]) == OWNER
+    ):
+        repo = data["repository"]["full_name"]
+        text = (item.get("title", "") + "\n" + (item.get("body") or "")).strip()
+        if text:
+            f.feedback(repo, "github", item["node_id"], text[:8000], item["html_url"])
+    return PlainTextResponse("ok")
+
+
+mcp = f.mcp_app(
+    stateless_http=True,
+    json_response=True,
+    transport_security=TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[urlsplit(URL).netloc],
+        allowed_origins=[URL],
+    ),
+)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    async with mcp.session_manager.run():
+        yield
+
+
+routes = [
+    Route("/", home),
+    Route("/health", health),
+    Route("/login", login),
+    Route("/register", register),
+    Route("/callback", callback),
+    Route("/owner", write, methods=["POST"]),
+    Route("/logout", write, methods=["POST"]),
+    Route("/hook", hook, methods=["POST"]),
+    Mount("/", app=mcp.streamable_http_app()),
+]
+site = Starlette(routes=routes, lifespan=lifespan)
+site.add_middleware(
+    SessionMiddleware,
+    secret_key=os.environ["SESSION_KEY"],
+    https_only=True,
+    same_site="lax",
+    max_age=28800,
+    session_cookie="__Host-factory",
+)
+
+
+async def app(scope, receive, send):
+    if scope["type"] == "http":
+        if scope["path"] not in {
+            "/",
+            "/health",
+            "/login",
+            "/register",
+            "/callback",
+            "/owner",
+            "/logout",
+            "/hook",
+        } and (
+            scope["path"] != "/mcp"
+            or not hmac.compare_digest(
+                Headers(scope=scope).get("authorization", "").encode(),
+                ("Bearer " + KEY).encode(),
+            )
+        ):
+            return await denied()(scope, receive, send)
+
+        async def safe(message):
+            if message["type"] == "http.response.start":
+                message["headers"].extend(
+                    [
+                        (b"cache-control", b"no-store"),
+                        (b"referrer-policy", b"no-referrer"),
+                        (
+                            b"content-security-policy",
+                            b"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'",
+                        ),
+                    ]
+                )
+            await send(message)
+
+        return await site(scope, receive, safe)
+    return await site(scope, receive, send)

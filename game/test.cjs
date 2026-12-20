@@ -35,13 +35,13 @@ assert.equal(g.done, "Spiller 1 vant!");
     const out = await new Promise((resolve) =>
       proc.stdout.once("data", (v) => resolve(v.toString())),
     );
-    const url = "http://127.0.0.1:" + out.match(/port: (\d+)/)[1];
+    const url = process.env.GAME_URL || "http://127.0.0.1:" + out.match(/port: (\d+)/)[1];
     browser = await chromium.launch({ channel: "chrome" });
     const errors = [];
     const make = async () => {
       let b = await browser.newPage({ viewport: { width: 1080, height: 760 } });
       b.on("pageerror", (e) => errors.push(e.message));
-      b.setDefaultTimeout(6000);
+      b.setDefaultTimeout(13000);
       await b.goto(url);
       return b;
     };
