@@ -3,7 +3,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY uv.lock pyproject.toml ./
 RUN uv sync --frozen --no-dev
-COPY *.py service.schema.json ./
+COPY *.py voice.js service.schema.json ./
 COPY services ./services
 COPY skills ./skills
 ENV FACTORY_HOME=/data PORT=8080

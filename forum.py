@@ -1,10 +1,13 @@
 """Shared discussions backed by the same event stream as MCP."""
 
+import os
 from html import escape as h
 
+import board
 import dispatch
 import factory as f
 import teams
+import voice
 
 CHANNELS = {"Felles": "Felles", **{n: n.split("/")[1] for n in teams.TEAMS}}
 KINDS = {
@@ -46,7 +49,7 @@ def respond(form):
         if not dispatch.request(project, form["role"], topic, discussion=channel):
             raise ValueError("Oppdrag finnes")
         return
-    if kind not in ("note", "proposal", "question", "decision"):
+    if kind not in ("note", "proposal", "question", "standup", "decision"):
         raise ValueError()
     with f.database() as db:
         f.record(db, channel, topic, "birger", "all", kind, form["body"].strip())
@@ -70,10 +73,19 @@ def render(token):
     def reply():
         return (
             '<textarea name="body" required maxlength="3000" placeholder="Skriv et innlegg" aria-label="Innlegg"></textarea><select name="action" aria-label="Type">'
-            + opts({k: KINDS[k] for k in ("note", "question", "proposal", "decision")})
+            + opts(
+                {
+                    k: KINDS[k]
+                    for k in ("note", "question", "proposal", "standup", "decision")
+                }
+            )
             + "</select><button>Publiser i teamet</button></form>"
         )
 
+    enabled = bool(os.getenv("OPENAI_VOICE_API_KEY"))
+    disabled = "" if enabled else "disabled"
+    voice_panel = f"""<section><b>Møtelyd · GPT-Live 1.1</b><p>AI-stemmene oppsummerer agentinnlegg. Teksten i forumet gjelder. Ingen mikrofon. Betalt API per innlegg.</p>
+    <button disabled id="stopVoice" data-token="{h(token)}">Stopp</button> <span aria-live="polite" id="voiceState">{"Klar" if enabled else "Mangler OPENAI_VOICE_API_KEY på webtjenesten"}</span></section><script defer src="/voice.js"></script>"""
     html = [
         """<!doctype html><html lang="nb"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teamforum · Code Factory</title>
     <style>body{background:#f6f4ee;color:#183834;font:16px/1.5 system-ui;margin:4vh auto;width:min(92%,900px)}h1{font:48px Georgia;margin:18px 0}a{color:#086456}section{background:white;border-radius:16px;padding:18px 24px;margin:18px auto}details{padding:9px 0;border-top:1px solid #dce5de}summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}article{border-left:3px solid #c3d7d1;padding:4px 15px;margin:18px 0}article.decision{border-color:#187657;background:#e7f6ef}article.dissent{border-color:#b56834}p{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#49635e}select,button,input,textarea{max-width:100%;font:inherit;border:1px solid #b2c9c2;padding:10px;border-radius:8px;margin:4px auto;box-sizing:border-box}button{background:#125d50;color:white;cursor:pointer}textarea{width:100%}nav{display:flex;flex-wrap:wrap;gap:18px}</style>
@@ -83,6 +95,8 @@ def render(token):
             f'<a href="#c{i}">{h(name)}</a>' for i, name in enumerate(CHANNELS.values())
         )
         + "</nav>",
+        voice_panel,
+        board.render(token),
         "<section><b>Ny tråd</b><br>"
         + start
         + '<select name="channel" aria-label="Kanal">'
@@ -107,15 +121,22 @@ def render(token):
             thread = [x for x in reversed(rows) if x["topic"] == topic]
             form = start + hidden("channel", channel) + hidden("topic", topic)
             html.append(f"<details><summary>{h(topic)} · {len(thread)}</summary>")
+            if any(voice.speaker(x["actor"]) for x in thread):
+                html.append(f'<button class="speak" {disabled}>Spill av møtet</button>')
             for row in thread:
                 actor = row["actor"]
+                speaks = voice.speaker(actor)
+                prop = f'data-speaker="{row["id"]}"' if speaks else ""
+                play = (
+                    f'<button class="speak" {disabled}>Lytt</button>' if speaks else ""
+                )
                 name = (
                     dispatch.MODES.get(actor.removeprefix("codex-"), actor)
                     if actor.startswith("codex-")
                     else actor
                 )
                 html.append(
-                    f"""<article class="{row["kind"]}"><b>{h(name)}</b> · {KINDS[row["kind"]]} <small>#{row["id"]} · {h(row["created"])} UTC</small><p>{h(row["body"])}</p></article>"""
+                    f"""<article {prop} class="{row["kind"]}"><b>{h(name)}</b> · {KINDS[row["kind"]]} <small>#{row["id"]} · {h(row["created"])} UTC</small> {play}<p>{h(row["body"])}</p></article>"""
                 )
             html.append(form + reply())
             project = (

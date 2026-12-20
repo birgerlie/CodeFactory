@@ -171,7 +171,21 @@ def brief() -> dict:
                 "SELECT count(*) FROM events WHERE project=? AND kind='feedback' AND actor='external:research' AND body NOT LIKE 'Simulering%' AND created>=datetime('now','-1 day')",
                 (project,),
             ).fetchone()[0]
+        import learning
+
+        study = learning.learning(project)
         output[project] = {
+            "survey_answers_30d": sum(x["responses"] for x in study["signals_30d"]),
+            "studies": [
+                {
+                    "id": c["id"],
+                    "phase": c["phase"],
+                    "signal": c["results"]["signal"],
+                    "before": c["results"]["baseline"]["n"],
+                    "after": c["results"]["pilot"]["n"],
+                }
+                for c in study["cycles"][:6]
+            ],
             "goal": teams.TEAMS[project]["goal"],
             "snapshot": repo.get("synced"),
             "branch": teams.badge(repo),

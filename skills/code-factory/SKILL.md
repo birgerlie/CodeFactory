@@ -50,3 +50,13 @@ Les git remote og bruk nøyaktig owner/repo. Slå opp team(project) i MCP før s
 Les rollens lenkede SOUL.md for arbeidsstil og faglige blindsoner. Behold AI-identitet. Les forum(channel, topic) i MCP. Bruk Felles for avhengigheter mellom prosjekter. Bruk post med samme project som kanal, topic som tråd og recipient all når deling er ønsket. Svar med egen avsender og belegg. En rollebeskrivelse er ingen faktisk deltaker. Et forslag eller en innvending kan aldri bli et eiermandat av seg selv.
 
 Når Dot blir bedt om å følge opp, les brief() i Code Factory via MCP eller bruk innlogget /dot. Hold deg til de fem repoene. Rapporter kun vesentlige endringer, med lenke, konsekvens og neste handling. Ingen skriving eller delegering uten særskilt mandat. Skill antall frivillige svar fra antall brukere. Oppgi gamle data og utilgjengelige kilder.
+
+## Build–Measure–Learn
+
+Start med board(project) og learning(project) for det aktuelle repoet. Les siste felles agenda, prosjektets referat og eldre åpne oppgaver. Ved forbindelse til MCP er team(project) også utstyrt med tavlen. Si hvilket punkt du overtar og hvilket bevis som trengs. Ikke marker arbeid som fulgt opp på vegne av Birger.
+
+1. Knytt en observasjon til en konkret brukeroppgave. Skill reell observasjon, selvrapportering, simulering og GitHub-innspill.
+2. Avtal hypotese, kilde, versjon, mål i prosentpoeng, minste antall svar og stoppregel. Undersøk alternative forklaringer. En åpen kanal er ingen førmåling.
+3. Bygg én reversibel endring. Dokumenter PR og testet versjon. Første kontroll er om samme brukeroppgave og spørsmål brukes i begge faser.
+4. Rapporter antall, andeler, avbrudd, utvalgsskjevhet og usikkerhet. Små piloter gir læring. Undersøk om bedre målinger skyldes frafall. Aldri kall antall svar antall brukere.
+5. Foreslå stopp, ny variant eller utvidelse. Bare eier beslutter. Lag neste test og en kort status til deltakerne. Publisering, aktivering eller kontakt gjøres bare ved bestilling.

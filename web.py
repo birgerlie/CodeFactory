@@ -20,13 +20,16 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Mount, Route
 
+import board
 import discovery
 import dispatch
 import factory as f
 import forum
+import learning
 import overview
 import portfolio
 import teams
+import voice
 
 URL = os.environ["FACTORY_URL"].rstrip("/")
 OWNER = os.environ["GITHUB_OWNER_ID"]
@@ -122,7 +125,7 @@ async def home(r):
         content = content.replace("</h1>", "</h1>" + dispatch.panel(token))
     content = content.replace(
         "</h1>",
-        '</h1><a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
+        '</h1><a href="/learn">Brukerinnsikt og forsøk</a>　·　<a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
         + discovery.panel(token),
     )
     controls = (
@@ -220,6 +223,18 @@ async def write(r):
         r.session.clear()
         return RedirectResponse("/", 303)
     try:
+        if form["kind"] == "cycle":
+            try:
+                return RedirectResponse(learning.change(form), 303)
+            except ValueError:
+                return HTMLResponse(
+                    learning.STYLE
+                    + '<section>Kontroller utvalg, fase og at oppgaven ikke har et aktivt forsøk. <a href="/learn">Tilbake</a></section>',
+                    400,
+                )
+        if form["kind"] == "followup":
+            board.update(form)
+            return RedirectResponse("/forum", 303)
         if form["kind"] == "forum":
             forum.respond(form)
             return RedirectResponse("/forum", 303)
@@ -326,7 +341,15 @@ async def lifespan(app):
         yield
 
 
-async def board(r):
+async def learn_page(r):
+    if not owner(r):
+        return denied()
+    return HTMLResponse(
+        learning.page(r.session.setdefault("csrf", secrets.token_urlsafe()), URL)
+    )
+
+
+async def forum_page(r):
     if not owner(r):
         return denied()
     return HTMLResponse(
@@ -342,8 +365,24 @@ async def dot(r):
     return JSONResponse(discovery.brief())
 
 
+async def voice_js(r):
+    from pathlib import Path
+
+    if not owner(r):
+        return denied()
+    return PlainTextResponse(
+        Path(__file__).with_name("voice.js").read_text(),
+        media_type="application/javascript",
+    )
+
+
 routes = [
-    Route("/forum", board),
+    Route("/voice", voice.play, methods=["POST"]),
+    Route("/voice.js", voice_js),
+    Route("/learn", learn_page),
+    Route("/receipt/{key}", learning.receipt),
+    Route("/f/{token}", learning.survey, methods=["GET", "POST"]),
+    Route("/forum", forum_page),
     Route("/dot", dot),
     Route("/pulse", discovery.pulse, methods=["POST", "OPTIONS"]),
     Route("/", home),
@@ -370,24 +409,32 @@ site.add_middleware(
 
 async def app(scope, receive, send):
     if scope["type"] == "http":
-        if scope["path"] not in {
-            "/",
-            "/health",
-            "/login",
-            "/register",
-            "/callback",
-            "/owner",
-            "/logout",
-            "/hook",
-            "/runner",
-            "/forum",
-            "/dot",
-            "/pulse",
-        } and (
-            scope["path"] != "/mcp"
-            or not hmac.compare_digest(
-                Headers(scope=scope).get("authorization", "").encode(),
-                ("Bearer " + KEY).encode(),
+        if (
+            not scope["path"].startswith(("/f/", "/receipt/"))
+            and scope["path"]
+            not in {
+                "/",
+                "/health",
+                "/login",
+                "/register",
+                "/callback",
+                "/owner",
+                "/logout",
+                "/hook",
+                "/runner",
+                "/learn",
+                "/forum",
+                "/dot",
+                "/pulse",
+                "/voice",
+                "/voice.js",
+            }
+            and (
+                scope["path"] != "/mcp"
+                or not hmac.compare_digest(
+                    Headers(scope=scope).get("authorization", "").encode(),
+                    ("Bearer " + KEY).encode(),
+                )
             )
         ):
             return await denied()(scope, receive, send)
@@ -400,7 +447,7 @@ async def app(scope, receive, send):
                         (b"referrer-policy", b"no-referrer"),
                         (
                             b"content-security-policy",
-                            b"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'",
+                            b"default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'",
                         ),
                     ]
                 )

@@ -4,6 +4,7 @@ import os
 import secrets
 from html import escape
 
+import board
 import build_roles
 import factory as f
 import teams
@@ -130,6 +131,8 @@ def finish(job, ticket, body, ok, used="ukjent"):
         WHERE id=? AND ticket=? AND state='kjører' RETURNING project,mode,discussion,focus""",
             (body, "ferdig" if ok else "feilet", used, job, ticket),
         ).fetchone()
+        if ok and row:
+            board.received(db, job)
         if not row:
             raise ValueError("Oppdraget er utløpt eller ferdig")
         f.record(
@@ -228,6 +231,7 @@ async def runner(r):
             job = claim(data.get("chat", True) is True, data.get("api") is True)
             if job:
                 team = teams.team(job["project"])
+                team.pop("standup_board", None)
                 prs = team.pop("open_prs")
 
                 def summary(ci):
@@ -280,8 +284,13 @@ async def runner(r):
                     "design",
                 ):
                     import discovery
+                    import learning
 
-                    team["observations"] = discovery.report(project)
+                    team = {
+                        "learning": learning.learning(project),
+                        "observations": discovery.report(project),
+                        **team,
+                    }
                     team["limits"] += (
                         " Frivillige svar er ikke unike brukere. Simulering er ikke brukertest. Ikke tilskriv årsak eller effekt uten data."
                     )
@@ -292,6 +301,7 @@ async def runner(r):
                         (x["actor"], x["kind"], x["body"][:800])
                         for x in forum.forum(job["discussion"], team["focus"])[:8]
                     ]
+                team = {"standups": board.context(job), **team}
                 job["context"] = team
             return JSONResponse(job)
         if data["op"] == "finish":

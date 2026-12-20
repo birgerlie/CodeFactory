@@ -110,3 +110,25 @@ class TestDispatch(unittest.TestCase):
         self.assertIn("Nora", forum.render("token"))
         with self.assertRaises(ValueError):
             factory.post("Felles", "codex-research", "all", "test", "decision", "feil")
+
+    def test_board_receipts(self):
+        import board
+        import forum
+
+        f = factory
+        first = f.post("Felles", "codex", "all", "morgen", "standup", "Les meg")
+        f.post("birgerlie/CNE", "codex", "all", "morgen", "standup", "CNE")
+        f.post("birgerlie/Day2", "codex", "all", "morgen", "standup", "Day2")
+        board.update(
+            {"event": first, "role": "qa", "action": "assign", "body": "Test før pilot"}
+        )
+        dispatch.request("birgerlie/CNE", "qa")
+        job = dispatch.claim()
+        self.assertEqual({x["body"] for x in board.context(job)}, {"Les meg", "CNE"})
+        self.assertFalse(board.board("birgerlie/CNE")[-1]["steps"][0]["received"])
+        dispatch.finish(job["id"], job["ticket"], "Vurdert", True)
+        step = board.board("birgerlie/CNE")[-1]["steps"][0]
+        self.assertTrue(step["received"])
+        self.assertFalse(step["completed"])
+        board.update({"event": first, "role": "qa", "action": "complete"})
+        self.assertIn("Fulgt opp", forum.render("token"))

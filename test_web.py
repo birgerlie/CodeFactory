@@ -153,3 +153,72 @@ class WebTests(unittest.TestCase):
             ).status_code,
             400,
         )
+
+    def test_feedback_page(self):
+        import learning
+
+        self.assertEqual(self.client.get("/learn").status_code, 403)
+        page = learning.page("dont-share", "https://testserver")
+        link = re.search(r'href="https://testserver(/f/[^"]+)', page)[1]
+        form = self.client.get(link)
+        self.assertEqual(form.status_code, 200)
+        self.assertNotIn("dont-share", form.text)
+        nonce = re.search('name="nonce" value="([^"]+)', form.text)[1]
+        data = {
+            "task": "Finne riktig ressurs",
+            "answer": "help",
+            "hurdle": "slow",
+            "nonce": nonce,
+        }
+        result = self.client.post(link, data=data)
+        self.assertEqual(result.status_code, 200)
+        receipt = re.search('href="(/receipt/[^"]+)', result.text)[1]
+        self.assertIn("mottatt", self.client.get(receipt).text)
+        learning.change(
+            {
+                "project": "birgerlie/BrandInUse",
+                "step": "reply",
+                "task": data["task"],
+                "status": "testing",
+            }
+        )
+        status = self.client.get(receipt).text
+        self.assertIn("liten gruppe", status)
+        self.assertNotIn(nonce, status)
+        self.assertEqual(
+            self.client.post(link, data={**data, "answer": "bad"}).status_code, 400
+        )
+
+    def test_live_voice(self):
+        import voice
+
+        self.assertEqual(len(set(voice.VOICES.values())), 21)
+        self.assertEqual(self.client.post("/voice").status_code, 403)
+        from types import SimpleNamespace
+
+        request = SimpleNamespace(
+            headers={"origin": self.web.URL, "x-csrf": "token"},
+            session={"owner": "42", "csrf": "token"},
+        )
+        import asyncio
+
+        event = f.post("Felles", "codex-qa", "all", "topic", "note", "Et spørsmål.")
+
+        async def stream():
+            yield json.dumps({"id": event, "sdp": "v=0\r\nm=audio 9 UDP"}).encode()
+
+        request.stream = stream
+        with (
+            patch.dict(os.environ, OPENAI_VOICE_API_KEY="mock"),
+            patch.object(
+                voice.httpx.AsyncClient, "post", new_callable=AsyncMock
+            ) as post,
+        ):
+            post.return_value = Mock(status_code=201)
+            post.return_value.json.return_value = {"transport": {"sdp": "answer"}}
+            res = asyncio.run(voice.play(request))
+            self.assertEqual(res.status_code, 200)
+            session = post.call_args.kwargs["json"]["session"]
+            self.assertEqual(session["model"], "gpt-live-1.1")
+            self.assertEqual(session["audio"]["output"]["voice"], voice.VOICES["qa"])
+            self.assertNotIn(b"mock", res.body)

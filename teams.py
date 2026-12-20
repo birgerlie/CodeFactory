@@ -51,10 +51,13 @@ def team(project: str) -> dict:
     from portfolio import portfolio
 
     cfg = TEAMS[project]
+    import board
+
     repo = portfolio().get(project, {})
     return dict(
         project=project,
         **cfg,
+        standup_board=board.board(project),
         branch_ci=repo.get("ci"),
         open_prs=[x for x in repo.get("items", []) if x["pr"]],
         inbox=project,
