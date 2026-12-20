@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="nb">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Nissens juleverksted</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0b223a;
+      color: #fff4d9;
+      font: 600 16px system-ui;
+      text-align: center;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+    }
+    #sky {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -1;
+    }
+    main {
+      padding: 18px 10px;
+      width: 100%;
+      max-width: 1080px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font: 900 clamp(41px, 8.6vw, 106px)/0.99 Georgia;
+      letter-spacing: -0.055em;
+      text-shadow:
+        0 5px #581e30,
+        0 9px 30px #061528;
+      transform: rotate(-3deg);
+      margin: 0 0 32px;
+    }
+    h1 span {
+      display: block;
+      color: #ffcf79;
+      font: italic bold 0.64em Georgia;
+      letter-spacing: -0.03em;
+    }
+    #home {
+      padding: 28px 0 60px;
+    }
+    #home p {
+      line-height: 1.55;
+      font-weight: 500;
+      margin: auto;
+      max-width: 390px;
+      text-wrap: balance;
+      text-shadow: 0 1px 6px #021423;
+    }
+    button,
+    input {
+      font: inherit;
+      border: 0;
+      border-radius: 14px;
+      padding: 13px 20px;
+      touch-action: manipulation;
+    }
+    button {
+      cursor: pointer;
+      background: #164552;
+      color: #fffcdf;
+      box-shadow:
+        inset 0 0 0 1.5px #79c5b36b,
+        0 4px #061e30;
+      transition: transform 0.14s;
+    }
+    button:hover {
+      transform: translateY(-2px);
+      filter: brightness(1.15);
+    }
+    button:active {
+      transform: translateY(2px);
+    }
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #ffcf79;
+    }
+    .red {
+      background: linear-gradient(#e75343, #bb263b);
+      box-shadow:
+        inset 0 0 0 2px #ff9a6c,
+        0 5px #731f37;
+      color: white;
+    }
+    .menu {
+      display: grid;
+      gap: 12px;
+      margin: 24px auto 0;
+      width: min(285px, 90vw);
+    }
+    .menu button {
+      min-height: 52px;
+    }
+    #row,
+    .bar,
+    .keys,
+    .ctrl {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      align-items: center;
+    }
+    .bar {
+      margin-bottom: 12px;
+    }
+    .bar button,
+    .ctrl button {
+      padding: 9px 13px;
+    }
+    .bar b {
+      font-family: Georgia;
+      font-size: 22px;
+    }
+    .board {
+      width: min(43vw, 39svh, 380px);
+    }
+    .board:only-child {
+      width: min(86vw, 39svh, 380px);
+    }
+    .board canvas {
+      display: block;
+      width: 100%;
+      background: #0a2137ec;
+      border: 4px solid #edbc73;
+      border-radius: 14px;
+      box-shadow:
+        0 5px #804131,
+        0 10px 24px #06203480;
+    }
+    .label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: clamp(12px, 2.1vw, 17px);
+      margin-bottom: 6px;
+    }
+    .keys {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #dfedef;
+      margin: 15px auto 0;
+      text-shadow: 0 1px 4px #061528;
+    }
+    .ctrl {
+      display: none;
+      margin-top: 14px;
+      gap: 4px;
+    }
+    .ctrl button {
+      min-width: 0;
+      flex: 1;
+      padding: 10px 2px;
+      font-size: 20px;
+    }
+    #lobby,
+    #result {
+      background: #102d42;
+      border: 2px solid #d5ac70;
+      border-radius: 22px;
+      padding: 26px;
+      width: min(390px, 93vw);
+      margin: auto;
+    }
+    #result {
+      position: fixed;
+      inset: 0;
+      height: fit-content;
+      box-shadow: 0 0 0 100vmax #041a2cb0;
+    }
+    h2 {
+      font: 700 30px Georgia;
+    }
+    input {
+      width: 100%;
+      text-transform: uppercase;
+      text-align: center;
+      letter-spacing: 4px;
+    }
+    #lobby p,
+    #result p {
+      margin: 14px 0;
+      font-weight: 400;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #sample {
+      width: 184px;
+      height: 55px;
+      margin-bottom: 10px;
+    }
+    @media (pointer: coarse), (max-width: 800px) {
+      .ctrl {
+        display: flex;
+      }
+      .keys {
+        display: none;
+      }
+      .board {
+        width: min(46vw, 35svh);
+      }
+      .board:only-child {
+        width: min(84vw, 35svh);
+      }
+    }
+    @media (max-width: 520px) {
+      .bar b {
+        font-size: 17px;
+      }
+      .bar {
+        gap: 6px;
+      }
+      .bar button {
+        font-size: 13px;
+      }
+      #row {
+        gap: 6px;
+      }
+    }
+  </style>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <main>
+    <section id="home">
+      <h1><span>✦ Nissens ✦</span>juleverksted</h1>
+      <canvas
+        id="sample"
+        width="368"
+        height="110"
+        aria-label="Gaver med hjerte, stjerne, måne og ruter"
+      ></canvas>
+      <p>
+        Samle minst fire like gaver side mot side eller oppå hverandre. Først
+        til 40 vinner!
+      </p>
+      <div class="menu">
+        <button class="red" id="solo">Spill alene</button
+        ><button id="duel">To på samme skjerm</button
+        ><button id="online">Spill med romkode</button>
+      </div>
+    </section>
+    <section id="lobby" hidden>
+      <h2>Juleduell</h2>
+      <p id="status" aria-live="polite"></p>
+      <div class="menu">
+        <button id="create" class="red">Lag rom</button
+        ><input
+          id="code"
+          placeholder="Romkode"
+          maxlength="6"
+          aria-label="Romkode"
+        /><button id="join">Bli med</button
+        ><button onclick="menu()">Tilbake</button>
+      </div>
+    </section>
+    <section id="play" hidden>
+      <div class="bar">
+        <button onclick="menu()">‹ Meny</button><b>Nissens juleverksted</b
+        ><button id="pause">Pause</button>
+      </div>
+      <div id="row"></div>
+      <p class="keys" id="help"></p>
+    </section>
+    <div id="result" role="dialog" aria-live="polite" hidden>
+      <h2 id="winner"></h2>
+      <p id="score"></p>
+      <div class="menu">
+        <button class="red" id="again">Spill igjen</button
+        ><button onclick="menu()">Meny</button>
+      </div>
+    </div>
+  </main>
+  <script src="engine.js"></script>
+  <script src="client.js"></script>
+</html>

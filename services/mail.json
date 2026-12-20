@@ -1,0 +1,14 @@
+{
+  "schema": 1, "id": "mail", "revision": 1, "status": "candidate",
+  "capability": "transactional-email", "provider": "Resend", "owner": "backend",
+  "use": ["send kvittering", "send bekreftelse", "transaksjonell e-post"],
+  "value": "Brukeren kan finne igjen en gjennomført handling uten å logge inn.",
+  "skip": "Vis kvitteringen i produktet når varig levering ikke er nødvendig.",
+  "data": ["mottaker", "mal-id", "minimale malverdier"],
+  "secret_names": ["RESEND_API_KEY", "EMAIL_WEBHOOK_SECRET"],
+  "setup": ["Kontroller avsenderdomene og leveringskrav.", "Skriv hendelsen til en utboks sammen med domenetransaksjonen.", "Send fra worker med stabil nøkkel per hendelse og mottaker. Før egen varig logg mot duplikater.", "Verifiser signatur før leveringsstatus oppdateres. Stans ved permanent avvisning."],
+  "tests": ["To identiske jobber gir én melding.", "Tidsavbrudd etter sending gir trygg avstemming.", "Ugyldig signatur endrer ingen status."],
+  "cost_driver": "Leveringsvolum og driftsarbeid",
+  "rollback": "Stans køleser. Avstem ukjent leveringsstatus før gjenopptak. Sendte meldinger kan ikke hentes tilbake.",
+  "docs": "https://resend.com/docs/dashboard/emails/idempotency-keys"
+}

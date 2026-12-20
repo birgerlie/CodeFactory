@@ -1,0 +1,19 @@
+{
+  "name": "nissens-juleverksted",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node test.cjs",
+    "start": "node server.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "private": true,
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

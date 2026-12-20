@@ -1,0 +1,13 @@
+[project]
+name = "code-factory"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "authlib>=1.6,<2",
+    "httpx>=0.28",
+    "itsdangerous>=2,<3",
+    "jsonschema>=4,<5",
+    "mcp>=1.12,<2",
+    "starlette>=0.47",
+    "uvicorn>=0.30",
+]

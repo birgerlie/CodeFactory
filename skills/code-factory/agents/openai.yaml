@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code Factory"
+  short_description: "Prioriter leveranser, uenighet og neste steg"
+  default_prompt: "Bruk $code-factory for en standup med beslutninger først."

@@ -1,0 +1,13 @@
+{
+  "schema": 1, "id": "rooms", "revision": 1, "status": "pilot",
+  "provider": "Nissens juleverksted", "capability": "realtime-room", "owner": "game",
+  "use": ["romkode", "multiplayer", "duell"],
+  "value": "To venner kan spille samme runde uten konto.",
+  "skip": "Ved samme skjerm brukes lokal spillmotor.",
+  "data": ["midlertidig romkode", "spilltrekk"], "secret_names": [],
+  "setup": ["Kjør npm ci i game.", "Start npm start på én instans. Ved nettbruk kreves riktig origin, TLS og støtte for WebSocket."],
+  "tests": ["To klienter deler resultat.", "Ny runde krever begge.", "Avbrudd er synlig."],
+  "cost_driver": "Aktive rom og samtidige forbindelser",
+  "rollback": "Stopp nye rom og bruk lokal modus. Omstart sletter rom i minnet.",
+  "docs": "game/server.cjs"
+}

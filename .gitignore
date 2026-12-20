@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.sqlite*
+.env*
+.DS_Store
+node_modules/
+.ruff_cache/

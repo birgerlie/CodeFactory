@@ -1,0 +1,14 @@
+{
+  "schema": 1, "id": "stripe", "revision": 1, "status": "candidate",
+  "capability": "checkout", "provider": "Stripe Checkout", "owner": "backend",
+  "use": ["betaling", "engangskjøp", "kortbetaling"],
+  "value": "En kunde kan betale og få tilgang nøyaktig én gang.",
+  "skip": "Ingen betalingsintegrasjon før kjøpsflyt og behov er bekreftet.",
+  "data": ["ordre-id", "pris-id", "valuta", "betalingsstatus"],
+  "secret_names": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
+  "setup": ["Start i testmiljø med separate nøkler.", "Slå opp pris og ordre på serveren, opprett Checkout Session idempotent og returner vertens URL.", "Verifiser signatur på rå webhook-body. Kontroller sesjon, miljø, beløp, ordre og betalt status hos leverandøren.", "Gi tilgang transaksjonelt én gang per ordre, også ved forsinkede eller dupliserte hendelser. Retursiden viser status."],
+  "tests": ["Returside alene gir ingen tilgang.", "Duplikat og omvendt rekkefølge gir én leveranse.", "Avbrutt og forsinket betaling, refusjon og avstemming er testet."],
+  "cost_driver": "Transaksjoner, valuta og refusjoner",
+  "rollback": "Steng nye kjøp, behold mottak av hendelser og avstem åpne ordrer.",
+  "docs": "https://docs.stripe.com/checkout/fulfillment"
+}
