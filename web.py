@@ -219,10 +219,25 @@ async def callback(r):
 
 
 async def write(r):
-    if not owner(r) or r.headers.get("origin") != URL:
+    if r.headers.get("origin") != URL:
         return denied()
     form = await r.form()
-    if not r.session.get("csrf") or form.get("csrf") != r.session["csrf"]:
+    if (
+        not owner(r)
+        or not r.session.get("csrf")
+        or form.get("csrf") != r.session["csrf"]
+    ):
+        if form.get("kind") == "forum" and form.get("action") in forum.KINDS:
+            retry = (
+                '<a href="/forum" target="_blank" rel="noopener">Åpne forumet på nytt</a>'
+                if owner(r)
+                else '<a href="/login" target="_blank" rel="noopener">Logg inn igjen</a>'
+            )
+            return HTMLResponse(
+                learning.STYLE
+                + f'<section><h2>Innlegget er ikke publisert</h2><p>Økten er endret. Kopier utkastet før du prøver på nytt.</p><p>{escape(form.get("channel", ""))} · {escape(form.get("topic", ""))}</p><textarea readonly rows="8">{escape(form.get("body", ""))}</textarea>{retry}</section>',
+                403,
+            )
         return denied()
     if r.url.path == "/logout":
         r.session.clear()
@@ -271,8 +286,10 @@ async def write(r):
                     pass
             return RedirectResponse("/forum", 303)
         if form["kind"] == "forum":
-            forum.respond(form)
-            return RedirectResponse("/forum", 303)
+            event = forum.respond(form)
+            return RedirectResponse(
+                f"/forum?post={event}#post-{event}" if event else "/forum", 303
+            )
         if form["kind"] == "research":
             discovery.capture(form["project"], form["source"], form["body"])
             return RedirectResponse("/", 303)
@@ -417,6 +434,7 @@ async def forum_page(r):
     html = forum.render(
         r.session.setdefault("csrf", secrets.token_urlsafe()),
         r.query_params.get("event"),
+        r.query_params.get("post"),
     )
     if path:
         html = html.replace(
@@ -527,7 +545,20 @@ async def app(scope, receive, send):
                 message["headers"].extend(
                     [
                         (b"cache-control", b"no-store"),
-                        (b"referrer-policy", b"no-referrer"),
+                        (
+                            b"referrer-policy",
+                            b"same-origin"
+                            if scope["path"]
+                            in (
+                                "/",
+                                "/forum",
+                                "/decision",
+                                "/owner",
+                                "/learn",
+                                "/requests",
+                            )
+                            else b"no-referrer",
+                        ),
                         (
                             b"content-security-policy",
                             b"default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'",

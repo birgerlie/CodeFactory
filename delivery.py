@@ -41,7 +41,7 @@ def verify(token, keys):
         "repository_id": "1504454738",
         "event_name": "push",
         "ref": "refs/heads/main",
-        "sub": f"repo:{PROJECT}:ref:refs/heads/main",
+        "sub": "repo:birgerlie@369618/CodeFactory@1504454738:ref:refs/heads/main",
         "workflow_ref": PROJECT + "/.github/workflows/ci.yml@refs/heads/main",
     }
     if (

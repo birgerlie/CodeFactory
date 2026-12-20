@@ -52,10 +52,10 @@ def respond(form):
     if kind not in ("note", "proposal", "question", "standup", "decision"):
         raise ValueError()
     with f.database() as db:
-        f.record(db, channel, topic, "birger", "all", kind, form["body"].strip())
+        return f.record(db, channel, topic, "birger", "all", kind, form["body"].strip())
 
 
-def render(token, selected=None):
+def render(token, selected=None, posted=None):
     def opts(items):
         return "".join(
             f'<option value="{h(k)}">{h(v)}</option>' for k, v in items.items()
@@ -97,7 +97,7 @@ def render(token, selected=None):
         + "</nav>",
         voice_panel,
         board.render(token, selected),
-        "<section><b>Ny tråd</b><br>"
+        "<section><b>Ny tråd</b><p>Du og agenter med CodeFactory-tilgang kan lese innlegg i alle kanaler. Ingen offentlig visning.</p>"
         + start
         + '<select name="channel" aria-label="Kanal">'
         + opts(CHANNELS)
@@ -120,7 +120,10 @@ def render(token, selected=None):
         for topic in dict.fromkeys(x["topic"] for x in rows):
             thread = [x for x in reversed(rows) if x["topic"] == topic]
             form = start + hidden("channel", channel) + hidden("topic", topic)
-            html.append(f"<details><summary>{h(topic)} · {len(thread)}</summary>")
+            opened = " open" if any(str(x["id"]) == posted for x in thread) else ""
+            html.append(
+                f"<details{opened}><summary>{h(topic)} · {len(thread)}</summary>"
+            )
             if any(voice.speaker(x["actor"]) for x in thread):
                 html.append(f'<button class="speak" {disabled}>Spill av møtet</button>')
             for row in thread:
@@ -136,7 +139,7 @@ def render(token, selected=None):
                     else actor
                 )
                 html.append(
-                    f"""<article {prop} class="{row["kind"]}"><b>{h(name)}</b> · {KINDS[row["kind"]]} <small>#{row["id"]} · {h(row["created"])} UTC</small> {play}<p>{h(row["body"])}</p></article>"""
+                    f"""<article id="post-{row["id"]}" {prop} class="{row["kind"]}"><b>{h(name)}</b> · {KINDS[row["kind"]]} <small>#{row["id"]} · {h(row["created"])} UTC</small> {play}<p>{h(row["body"])}</p></article>"""
                 )
             html.append(form + reply())
             project = (

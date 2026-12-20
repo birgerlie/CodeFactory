@@ -103,7 +103,7 @@ class TestDelivery(unittest.TestCase):
             "repository_id": "1504454738",
             "event_name": "push",
             "ref": "refs/heads/main",
-            "sub": f"repo:{d.PROJECT}:ref:refs/heads/main",
+            "sub": "repo:birgerlie@369618/CodeFactory@1504454738:ref:refs/heads/main",
             "workflow_ref": d.PROJECT + "/.github/workflows/ci.yml@refs/heads/main",
         }
 
