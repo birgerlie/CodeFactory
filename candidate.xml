@@ -1,0 +1,16 @@
+<section source="pilots">
+  <h2>Aktive piloter</h2>
+  <p>Antall aktive piloter: {count}</p>
+  <groups>
+    <h3>{project}</h3>
+    <rows>
+      <p><strong>{title}</strong></p>
+      <p>Fase: {status}</p>
+      <p>Neste steg: {next}</p>
+      <p><a href="{url}">Se pilotsaken</a></p>
+    </rows>
+  </groups>
+  <empty>
+    <p>Det er ingen aktive piloter akkurat nå.</p>
+  </empty>
+</section>
