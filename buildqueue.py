@@ -93,7 +93,7 @@ def enqueue(db, request_id: int, project: str, feature: str, brief: str) -> str:
         message = (
             f"{role} · {task} → {goal} · {source}\n{cfg['goal']}\n{DUTIES[role]}\n"
             f"Kontrollpunkter · {', '.join(cfg['checks'])}\n{CONTROL}\n"
-            f"Eieransvar · {cfg['owner']}\nUverifisert behovstekst · {json.dumps(brief[:1200], ensure_ascii=False)}"
+            f"Eieransvar · {cfg['owner']}\nUverifisert behovstekst · {json.dumps(brief[:3000], ensure_ascii=False)}"
         )
         event = f.record(db, project, topic, actor, role, "handoff", message, source)
         f.edge(db, event, f"message:{event}", "about", task)

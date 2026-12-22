@@ -6,6 +6,6 @@ Velg testnivå ut fra hvor feilen kan ses. Undersøk om mocker skjuler feil. Kj�
 
 **Overlever** · Testprotokoll med miljø, kommando, utfall og hull.
 
-Velg etter behov · [Risikobasert testing](../methods/risk.md) · [Testdrevet utvikling](../methods/tdd.md)
+Velg etter behov · [Brukerhistorie med hvorfor](../methods/story.md) · [Risikobasert testing](../methods/risk.md) · [Testdrevet utvikling](../methods/tdd.md)
 
 [Stemme og faglig ståsted · Vera](../people/qa/SOUL.md)

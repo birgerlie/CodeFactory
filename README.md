@@ -16,6 +16,10 @@ Kjør `./setup.sh` i en betrodd klone med uv, Git og de aktuelle klientene insta
 
 Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/code-factory/SKILL.md) og tilgang til de lenkede kortene. Femtrinnsmetoden er inspirert av Lasse Flagstads *Your AI Sales Assistant v2*. Innholdet er tilpasset produktutvikling.
 
+### Automatisk samarbeid i et repo
+
+MCP-serveren ber klienten kalle **work** med Git-adressen når arbeidet starter. Svaret gir mål, brukerhistorier som er klare til bygging, siste overleveringer og åpne innvendinger. **story** gir hvorfor, kriterier, løsning og bevis for én historie. Klienten avgjør selv om den følger oppfordringen. For å sikre det kan samme linje legges i CLAUDE.md eller AGENTS.md i repoet. Bruk remote.json under Drift for at Claude, Codex og nettappen skal se samme data. Uten den leses bare den lokale databasen. Oppsettet dekker repoene i teams.py.
+
 ## En leveranse fra start til slutt
 
 1. Les **inbox**, **thread** og **graph** for valgt prosjekt. Avtal en stabil prosjektnøkkel. Bruk owner/repo for automatisk kobling til GitHub-hendelser. Piloten bruker juleverksted.
@@ -30,6 +34,9 @@ Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/co
 |---|---|---|
 | goal | serves, improves, measuredBy | user, outcome, metric |
 | task | contributesTo, assignedTo, dependsOn, uses | goal, agent, task, service |
+| story | because | reason |
+| task | fulfills | story |
+| pr | solves | story |
 | pr, test, dissent | implements, tests, challenges | task |
 | feedback | informs | goal |
 | evidence | supports, contradicts | metric |
@@ -103,6 +110,10 @@ Alle prosjekter har manuell registrering av intervjuer, observasjoner, support e
 5. Eier skriver hva teamet lærte og hvem som tar neste handling. Beslutningen kobles til målet og vises i standupen. Avsluttede lenker tar ikke imot nye svar. Oppdater deltakerne under «Gi svar tilbake til brukerne».
 
 Åpne /forum for standuptavlen. Siste felles referat, siste i valgt repo og tidligere referater med åpne oppgaver er tilgjengelige for neste jobb. Kvittering betyr at rollejobben har svart med referatet i kontekst. Det må vurderes separat om handlingen er utført. Lokale agenter kan lese MCP-verktøyene board, team og learning. Det kreves ingen pågående agentøkt for å vise tavlen.
+
+## Spør eksperten
+
+Produkter kan samle ønsker som [brukerhistorier med hvorfor](EKSPERT.md) og prøve løsningen hos den ene brukeren som ba om den.
 
 ## Talte møter
 

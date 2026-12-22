@@ -14,12 +14,14 @@ import dispatch
 import factory as f
 import learning
 import pilotgate
+import stories
 import teams
 
 STAGES = {
     "waiting": "Venter på produktteamet",
     "review": "Under vurdering",
     "ask": "Trenger din vurdering",
+    "clarify": "Venter på svar fra brukeren",
     "build": "Tildelt utvikling",
     "reject": "Avvist",
     "pilot": "Kun innsender",
@@ -42,6 +44,7 @@ def init(db):
         """CREATE TABLE IF NOT EXISTS participants(attempt INTEGER,user_key TEXT,used INTEGER DEFAULT 0,outcome TEXT,PRIMARY KEY(attempt,user_key))"""
     )
     pilotgate.init(db)
+    stories.init(db)
 
 
 def notice(db, r, text, owner=False):
@@ -141,8 +144,9 @@ def context(job):
             (job["id"],),
         ).fetchone()
         if r:
+            s = stories.for_request(db, r["req"])
             return {
-                "feature_review": r["body"],
+                "feature_review": stories.brief(s) if s else r["body"],
                 "feature": r["feature"],
                 "goal": teams.TEAMS[r["project"]]["goal"],
             }
@@ -155,13 +159,18 @@ def build(db, r):
             "SELECT reason FROM assessments WHERE req=? AND vote='build'", (r["id"],)
         )
     ]
+    s = stories.for_request(db, r["id"])
+    if s and stories.missing(s):
+        raise ValueError("Historien er ikke klar")
     task = buildqueue.enqueue(
         db,
         r["id"],
         r["project"],
         r["feature"],
-        "\n".join([r["body"], *criteria])[:1200],
+        stories.brief(s) if s else "\n".join([r["body"], *criteria])[:1200],
     )
+    if s:
+        stories.link(db, s, task)
     db.execute("UPDATE requests SET task=? WHERE id=?", (task, r["id"]))
     move(db, r, "build", f"{task} sendt til teamet. Venter på testet kandidat.")
 
@@ -189,7 +198,10 @@ def evaluate(db, job, body, ok):
         x[0] for x in db.execute("SELECT vote FROM assessments WHERE req=?", (r["id"],))
     }
     if r["stage"] == "review" and None not in votes:
-        if votes == {"build"}:
+        if stories.for_request(db, r["id"]):
+            # The roles advise on a story. Only the owner sends it on or says no.
+            move(db, r, "ask", "Rollene har vurdert brukerhistorien. Du avgjør.")
+        elif votes == {"build"}:
             build(db, r)
         elif votes == {"reject"}:
             move(db, r, "reject", "Tre av tre anbefaler avvisning. Ingen utvikling.")
@@ -255,6 +267,9 @@ async def ready(req):
                 "INSERT INTO participants(attempt,user_key) VALUES(?,?)",
                 (attempt, r["user_key"]),
             )
+            s = stories.for_request(db, r["id"])
+            if s:
+                stories.deliver(db, s, a)
             buildqueue.done(db, r["id"])
             move(db, r, "pilot", "Kandidat klar for innsender alene.")
         return JSONResponse({"attempt": attempt})
@@ -351,7 +366,10 @@ def change(form):
         r = get(db, int(form["id"]))
         action = form["action"]
         s = r["stage"]
-        if action == "review" and s == "waiting":
+        story = stories.for_request(db, r["id"])
+        if story and stories.change(db, r, story, form):
+            pass
+        elif action == "review" and s == "waiting":
             if not queue(db, r, True):
                 raise ValueError()
         elif action == "build" and s == "ask":
@@ -379,6 +397,8 @@ def change(form):
             move(db, r, "all", "Eier godkjente bred tilgang til " + t["version"])
         else:
             raise ValueError()
+        if action == "save":
+            return
         f.record(
             db,
             r["project"],
@@ -393,7 +413,7 @@ def change(form):
 def page(csrf, only=None, embedded=False):
     out = [
         learning.STYLE,
-        '<nav><a href="/">Oversikt</a><a href="/learn">Forsøk</a><a href="/forum">Teamforum</a></nav><h1>Produktstyret</h1><p>Innsender først → tre med samme rolle eller profil → din beslutning. Bare «bedre» etter bruk teller. Uten fullt svar innen sju dager stenger testen.</p>',
+        '<nav><a href="/">Oversikt</a><a href="/learn">Forsøk</a><a href="/forum">Teamforum</a></nav><h1>Produktstyret</h1><p>Innsender først → tre med samme rolle eller profil → din beslutning. Bare «bedre» etter bruk teller. Uten fullt svar innen sju dager stenger testen. En brukerhistorie kan du åpne for alle når innsender svarer «bedre».</p>',
     ]
     with f.database() as db:
         init(db)
@@ -423,7 +443,7 @@ def page(csrf, only=None, embedded=False):
             expired = t["status"] == "expired" and s != "all"
             label = "Utløpt · ingen utvidelse" if expired else STAGES[s]
             out.append(
-                f"""<section id="request-{i}"><small>#{i} · {h(r["project"])} · {r["created"]} UTC</small><h2>{h(r["feature"])}</h2><b>{label}</b><p>{h(r["body"])}</p>"""
+                f"""<section id="request-{i}"><small>#{i} · {h(r["project"])} · {r["created"]} UTC</small><h2>{h(r["feature"])}</h2><b>{label}</b>"""
             )
             if r["source"].startswith("auto:"):
                 import autodev
@@ -441,6 +461,10 @@ def page(csrf, only=None, embedded=False):
                         out.append(
                             f'<a href="https://github.com/birgerlie/CodeFactory/commit/{v["sha"]}">Se kode</a> · <a href="/#autodev">Til visningen</a>'
                         )
+            story = stories.for_request(db, i)
+            out.append(
+                stories.card(db, story, s) if story else f"<p>{h(r['body'])}</p>"
+            )
             if not r["segment"]:
                 out.append("<p>Mangler profil for pilot.</p>")
             for v in db.execute("SELECT * FROM assessments WHERE req=?", (i,)):
@@ -467,11 +491,22 @@ def page(csrf, only=None, embedded=False):
                 "ask": [("build", "Send til utvikling"), ("reject", "Avvis")],
                 "board": [] if expired else [("release", "Åpne for alle med tilgang")],
             }.get(s, [])
+            if story and s in ("waiting", "ask"):
+                actions += [("build", "Send til utvikling")] if s == "waiting" else []
+                actions += [("save", "Lagre"), ("clarify", "Spør brukeren")]
+                actions += [("reject", "Avvis")] if s == "waiting" else []
+            if story and s == "peers" and not expired:
+                actions.append(("release", "Åpne for alle med tilgang"))
             if s in ("pilot", "peers", "board", "all"):
                 actions.append(("pause", "Stans"))
             if actions:
                 out.append(
-                    f'<form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="request"><input type="hidden" name="id" value="{i}"><input type="hidden" name="version" value="{h(version)}">'
+                    f'<form id="act-{i}" method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="request"><input type="hidden" name="id" value="{i}"><input type="hidden" name="version" value="{h(version)}">'
+                    + (
+                        '<label>Svar til brukeren<textarea name="message" rows="2" maxlength="300" placeholder="Forklar kort hva som er nytt. Vises også til andre som spør om det samme."></textarea></label>'
+                        if story and s in ("peers", "board")
+                        else ""
+                    )
                     + "".join(
                         f'<button name="action" value="{k}">{v}</button>'
                         for k, v in actions
@@ -486,7 +521,7 @@ def attention():
     with f.database() as db:
         init(db)
         n = db.execute(
-            """SELECT count(*) FROM requests WHERE stage='ask' OR (stage='board' AND EXISTS (SELECT 1 FROM pilot_trials WHERE request_id=requests.id AND paused=0 AND expires_at>?))""",
+            """SELECT count(*) FROM requests WHERE stage='ask' OR ((stage='board' OR (stage='peers' AND source LIKE 'story:%')) AND EXISTS (SELECT 1 FROM pilot_trials WHERE request_id=requests.id AND paused=0 AND expires_at>?))""",
             (int(time.time()),),
         ).fetchone()[0]
         return f" · {n} til beslutning" if n else ""
