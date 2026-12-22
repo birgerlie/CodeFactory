@@ -33,6 +33,7 @@ import overview
 import pilotgate
 import portfolio
 import requestflow
+import stories
 import teams
 import voice
 
@@ -263,7 +264,22 @@ async def write(r):
                 303,
             )
         if form["kind"] == "request":
-            requestflow.change(form)
+            try:
+                requestflow.change(form)
+            except ValueError as e:
+                if not str(e):
+                    raise
+                # Keep what the owner wrote, even when the step itself is refused.
+                saved = ""
+                try:
+                    requestflow.change({**form, "action": "save"})
+                    saved = "Vurderingen din er lagret. "
+                except ValueError:
+                    pass
+                return panel(
+                    "Ikke sendt ennå",
+                    f'<p>{saved}{escape(str(e))}.</p><a href="/requests#request-{int(form["id"])}">Tilbake til saken</a>',
+                )
             return RedirectResponse("/requests", 303)
         if form["kind"] == "cycle":
             try:
@@ -478,6 +494,7 @@ async def voice_js(r):
 routes = [
     *outreach.routes,
     *pilotgate.routes,
+    *stories.routes,
     Route("/develop", autodev.endpoint, methods=["POST"]),
     Route("/develop/ci", autodev.endpoint, methods=["POST"]),
     Route("/decision", decision_page),
@@ -517,7 +534,7 @@ site.add_middleware(
 async def app(scope, receive, send):
     if scope["type"] == "http":
         if (
-            not scope["path"].startswith(("/f/", "/receipt/", "/ask/"))
+            not scope["path"].startswith(("/f/", "/receipt/", "/ask/", "/story/"))
             and scope["path"]
             not in {
                 "/",
@@ -575,7 +592,7 @@ async def app(scope, receive, send):
                                 "/requests",
                             )
                             else b"strict-origin"
-                            if scope["path"].startswith(("/ask/", "/f/"))
+                            if scope["path"].startswith(("/ask/", "/f/", "/story/"))
                             else b"no-referrer",
                         ),
                         (

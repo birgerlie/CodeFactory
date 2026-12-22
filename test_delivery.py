@@ -48,6 +48,21 @@ class TestDelivery(unittest.TestCase):
         with f.database() as db:
             return d.activate(db, os.getenv("RAILWAY_GIT_COMMIT_SHA"), "123")
 
+    def test_inbox_survives_the_story_release_only(self):
+        old = "4d05c912b8281d6d4c38ef467e86cca5c069710ae5d0498f6d954075b207d24d"
+        new = "8f5c6ab6a7c2ff180df4a1d3bb9fb8b5cfcaa8c73a03fd2f4344c745c06ceed0"
+        os.environ["RAILWAY_GIT_COMMIT_SHA"] = (
+            "832a40076854dc4efc9b34fecc948f7d2a6f721c"
+        )
+        with patch.object(d, "footprint", return_value=old):
+            self.assertEqual(self.arm(), 1)
+        os.environ["RAILWAY_GIT_COMMIT_SHA"] = "a" * 40
+        with patch.object(d, "footprint", return_value="different"):
+            self.assertIsNone(self.arm())
+        with patch.object(d, "footprint", return_value=new):
+            self.assertEqual(self.arm(), 1)
+        self.assertIn("Til beslutning", d.panel("c"))
+
     def test_redeploy_and_stop(self):
         self.assertEqual(d.panel("c"), "")
         self.assertEqual(self.arm(), 1)

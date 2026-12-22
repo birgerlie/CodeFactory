@@ -266,3 +266,28 @@ class WebTests(unittest.TestCase):
         )
         self.assertEqual(before, f.inbox("Felles"))
         self.assertIn("Viktig jobb", board.pending())
+
+    def test_story_page_and_owner_draft(self):
+        import stories
+
+        r = self.client.get("/story/" + "x" * 43)
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(r.headers.get_list("referrer-policy")[-1], "strict-origin")
+        self.assertEqual(self.client.post("/story/api", json={}).status_code, 400)
+        with f.database() as db:
+            t = stories.start(db, "birgerlie/CNE", "Kurv", "u1", asked="user")
+            for text in ("Raskere", "Manuelt", "Tar tid"):
+                stories.say(db, stories.find(db, t), text)
+            stories.confirm(db, stories.find(db, t), True)
+        form = {"kind": "request", "id": "1", "why_product": "Beholdt tekst"}
+        with patch.object(self.web, "owner", return_value=True):
+            self.client.get("/requests")
+            page = self.client.get("/requests").text
+            form["csrf"] = re.search('name="csrf" value="([^"]+)"', page)[1]
+            r = self.client.post(
+                "/owner",
+                data=form | {"action": "build"},
+                headers={"origin": self.web.URL},
+            )
+            self.assertIn("to til fem kriterier", r.text)
+            self.assertIn("Beholdt tekst", self.client.get("/requests").text)

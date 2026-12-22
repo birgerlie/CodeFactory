@@ -419,16 +419,17 @@ def panel(csrf):
 
 
 def compatible(db, attempt, current):
-    # Exact one-time migration of the existing owner inbox, with a new CI attestation.
+    # Owner-approved one-time migration for user stories. The inbox itself is unchanged.
+    # Any further edit to a guarded file changes the footprint and needs a new decision.
     return (
-        current == "4d05c912b8281d6d4c38ef467e86cca5c069710ae5d0498f6d954075b207d24d"
+        current == "8f5c6ab6a7c2ff180df4a1d3bb9fb8b5cfcaa8c73a03fd2f4344c745c06ceed0"
         and bool(
             db.execute(
                 "SELECT 1 FROM attestations WHERE attempt=? AND sha=? AND footprint=?",
                 (
                     attempt,
-                    "0e87308b89a65433143728c463d17aef8e5953c1",
-                    "32e2e22a3d804a8a7bdc989deea834d1f363fabe4ff12db8bf315acb90683ea2",
+                    "832a40076854dc4efc9b34fecc948f7d2a6f721c",
+                    "4d05c912b8281d6d4c38ef467e86cca5c069710ae5d0498f6d954075b207d24d",
                 ),
             ).fetchone()
         )
