@@ -2,6 +2,7 @@
 
 from html import escape as h
 
+import model_costs
 from runner import suite_p1, suite_v1, suites
 from runner.model_runtime import MODELS
 
@@ -25,7 +26,7 @@ def card(rows):
         repeated = suite.REPEATS > 1
         stability = "<th>Spenn</th><th>3 av 3 perfekte</th>" if repeated else ""
         out.append(
-            f'<div class="matrix"><table><thead><tr><th>Modell</th><th>Nivå</th><th>Poeng / 100</th><th>Full pott</th>{stability}<th>Sekunder</th><th>Inn</th><th>Ut</th><th>Sum</th></tr></thead><tbody>'
+            f'<div class="matrix"><table><thead><tr><th>Modell</th><th>Nivå</th><th>Poeng / 100</th><th>Full pott</th><th>USD/oppdrag</th><th>USD/vellykket</th><th>USD totalt</th>{stability}<th>Sekunder</th><th>Inn</th><th>Ut</th><th>Sum</th></tr></thead><tbody>'
         )
         for group in summary:
             extra = (
@@ -34,10 +35,16 @@ def card(rows):
                 else ""
             )
             out.append(f"""<tr><th>{h(group["model"].title())}</th><td>{h(group["level"])}</td>
-                <td>{group["score"]:.1f}</td><td>{group["perfect"]}/{group["n"]}</td>{extra}
+                <td>{group["score"]:.1f}</td><td>{group["perfect"]}/{group["n"]}</td>
+                <td>{model_costs.usd(group["per_job_usd"])}</td>
+                <td>{model_costs.usd(group["per_success_usd"])}</td>
+                <td>{model_costs.usd(group["cost_usd"])}</td>{extra}
                 <td>{group["ms"] / 1000:.1f}</td><td>{amount(group["incoming"])}</td>
                 <td>{amount(group["outgoing"])}</td><td>{amount(group["tokens"])}</td></tr>""")
         out.append("</tbody></table></div>")
+        out.append(
+            "<p><b>Estimert kostnad i USD</b> · Summen for alle sammenlignbare forsøk deles på antall forsøk eller på antall svar med 100 poeng. Strek betyr at prisgrunnlaget mangler eller at ingen svar fikk full pott. Se API-prisene under Modellvalg og forbruk. Abonnementsbetaling er ukjent.</p>"
+        )
     out.append(
         "<small>Poeng er snitt per oppgave. Tid og tokens summeres uten køtid. Bare komplette oppgaver med lik tekst og alle valgte nivåer teller i tabellen. Forbruk fra andre kjøringer vises i totaloversikten.</small>"
     )
@@ -61,8 +68,14 @@ def card(rows):
                 else verdict.get("error", row["state"])
             )
             elapsed = f"{m['elapsed_ms'] / 1000:.1f} s" if "elapsed_ms" in m else "–"
-            out.append(f"""<details><summary>#{row["id"]} · {h(row["model"].title())} · {h(row["effort"])} · forsøk {row["trial"]} · {h(label)} · {elapsed}</summary>
+            quote = model_costs.for_job(row)
+            estimate = f"USD {model_costs.usd(quote.usd)}" if quote else "USD –"
+            out.append(f"""<details><summary>#{row["id"]} · {h(row["model"].title())} · {h(row["effort"])} · forsøk {row["trial"]} · {h(label)} · {elapsed} · {estimate}</summary>
                 <p>{h(m.get("version", "–"))} · {amount(m.get("input"))} inn · {amount(m.get("output"))} ut</p>""")
+            if quote:
+                out.append(
+                    f"<small>API-estimat {quote.card} i USD · ordinær input {model_costs.usd(quote.ordinary)} · cachetreff {model_costs.usd(quote.cached)} · skriving {model_costs.usd(quote.write)} · output {model_costs.usd(quote.output)}</small>"
+                )
             if verdict.get("missed"):
                 out.append(f"<p>Manglet · {h(', '.join(verdict['missed']))}</p>")
             out.append(f"<pre>{h(row['result'] or 'Ingen svar ennå')}</pre></details>")

@@ -6,6 +6,7 @@ import statistics
 import subprocess
 from collections import defaultdict
 
+import model_costs
 from runner import suites
 from runner.model_runtime import MODELS
 
@@ -112,7 +113,7 @@ def assess(case, body, metadata):
 def results(db, series):
     rows = []
     for r in db.execute(
-        """SELECT id,series,batch,trial,exercise,model,effort,state,metrics,
+        """SELECT id,series,batch,trial,exercise,model,effort,fast,state,metrics,
                             verdict,created,started,result FROM codex_jobs WHERE series=? ORDER BY id""",
         (series,),
     ):
@@ -125,6 +126,21 @@ def results(db, series):
 
 def series_suite(series):
     return suites.SUITES[series.rsplit("-", 1)[0]]
+
+
+def costs(items, perfect):
+    # Use exactly the same matched attempts as the score. The numerator
+    # includes unsuccessful answers even when their score is zero.
+    estimates = [model_costs.for_job(r) for r in items]
+    values = [q.usd for q in estimates if q is not None]
+    complete = bool(values) and len(values) == len(items)
+    total = sum(values)
+    return {
+        "priced": len(values),
+        "cost_usd": float(total) if complete else None,
+        "per_job_usd": float(total / len(items)) if complete else None,
+        "per_success_usd": float(total / perfect) if complete and perfect else None,
+    }
 
 
 def summarize(rows):
@@ -178,6 +194,7 @@ def summarize(rows):
         for r in items:
             observations[r["exercise"]].append(r["verdict"]["score"])
         spreads = [max(scores) - min(scores) for scores in observations.values()]
+        perfect = sum(r["verdict"]["score"] == 100 for r in items)
         table.append(
             {
                 "model": model,
@@ -193,7 +210,8 @@ def summarize(rows):
                 "score": round(
                     statistics.mean(r["verdict"]["score"] for r in items), 2
                 ),
-                "perfect": sum(r["verdict"]["score"] == 100 for r in items),
+                "perfect": perfect,
+                **costs(items, perfect),
                 "ms": total("elapsed_ms"),
                 "incoming": total("input"),
                 "outgoing": total("output"),

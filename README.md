@@ -213,9 +213,30 @@ Ved endring av oppgaver eller fasit, opprett en ny versjon. Kjør `uv run --lock
 - **Dobbeltvurdering** bruker rollemodellen og en annen leverandør. **Sammenlign alle tre** bruker samme nivå, rollekort og tekst uten tidligere svar. Oppgi hele oppgaven på inntil 500 tegn. Kjørerne sammenligner ingen kode på disk. Svar med samme gruppe-ID får en kontroll av teksten som ble sendt til CLI-ene. Leverandørenes egne systeminstruksjoner og tokenisering varierer.
 - Gi hvert svar en nyttevurdering fra 1 til 5. **Historikk** velger høyeste gjennomsnitt etter minst tre fullt vurderte grupper med identisk tekst innad i hver gruppe, samme prosjekt, rolle, nivå og modellversjoner. Ved likhet eller manglende data gjelder rolleprofilen.
 
-Input inkluderer både cachetreff og eventuell innskriving i cache. Output inkluderer eventuelle resonneringstokens. Disse delmengdene skal ikke legges til en gang til. Oversikten summerer oppdrag med rapportert forbruk, uten etterberegning av gamle oppdrag. Manglende data betyr ukjent. Claude rapporterer et USD-estimat. Det er ingen abonnementsfaktura. Codex oppgir ikke alltid modellversjonen i JSON. Da vises den eksplisitte CLI-versjonen med egen merking. Varigheten utelater ventetid i køen.
+Input inkluderer både cachetreff og eventuell innskriving i cache. Output inkluderer eventuelle resonneringstokens. Disse delmengdene skal ikke legges til en gang til. Oversikten summerer oppdrag med rapportert forbruk. Manglende data betyr ukjent. Klientens eget USD-estimat vises separat der det finnes. Codex oppgir ikke alltid modellversjonen i JSON. Da vises den eksplisitte CLI-versjonen med egen merking. Varigheten utelater ventetid i køen.
 
 Ved endring av [modellregisteret](runner/model_runtime.py) må begge kjørerne og nettappen få samme fil. Codex-tjenesten forventer en arkivrot med underkatalogen `runner/`. Claude bruker `./runner/deploy-claude.sh`. Behold produksjonsvolumene ved oppgradering.
+
+#### Kostnad per oppdrag og per vellykket resultat
+
+**Modellvalg og forbruk** viser estimert sum, snitt per oppdrag, prisdekning og datert prisliste. **Testbibliotek** bruker samme beregning for hver kombinasjon av modell og resonneringsnivå. Åpne et svar for å se fordelingen.
+
+- **USD per oppdrag** er summen for alle sammenlignbare forsøk delt på antall forsøk.
+- **USD per vellykket resultat** bruker den samme summen, inkludert svar som fikk delpoeng eller null. Del på antall svar med 100 poeng. Ved null fulltreff er verdien ukjent. Hvis ni forsøk koster USD 0,36 og seks får full pott, blir snittet USD 0,04 per forsøk og USD 0,06 per fulltreff.
+- Bare komplette oppgaver inngår i benchmark-tabellen, på samme grunnlag som kvalitet. Et manglende prisgrunnlag skjuler kostnaden for hele gruppen, uten å fjerne kvalitetstallene. Øvrige målte kjøringer inngår i den samlede forbruksoversikten. Ingen eierkarakterer brukes til å definere fulltreff.
+
+[Prismodellen](model_costs.py) velger siste registrerte pris på oppdragets startdato i UTC, med opprettelsesdato som reserve. Den første listen dekker fra 25. desember 2026. Legg til en ny datert liste ved prisendringer og bevar tidligere satser. Ingen historiske målinger endres. Beregningen bruker standard API-priser fra [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) og [OpenAI](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Abonnementsbetaling, kreditter, rabatter og gjenstående kvote kan ikke utledes av disse estimatene.
+
+Vi trekker både cachetreff og skriving fra input før vanlig input prises. Deretter legger vi til de to cachepostene og output til egne satser. Ved skriving forutsettes én time for Claude og 30 minutter for Astra. Kjørerne registrerer ingen egen levetid. For Astra antar vi én kontekst per oppdrag, bruker lang kontekst over 272 000 inputtokens og dobler satsene når Fast er valgt. Modellvalget påvirkes ikke av beregningen.
+
+Oppdater en arkivert CF-v1- eller P1-v1-rapport lokalt uten nye modellkall. Bruk en egen utfil for å bevare originalen.
+
+```sh
+uv run --locked python -m benchmarks.report < resultater.json > med-priser.json
+uv run --locked python -m benchmarks.report --csv < resultater.json > kostnader.csv
+```
+
+JSON inneholder de opprinnelige svarene og målingene, med `pricing` per kjøring, `summary` per modell og nivå og `by_exercise` per oppgave. CSV viser gruppetallene. Ved avvik etter en oppdatering kan nettappen tilbakeføres alene. Ingen databaseskjemaer eller kjørere må migreres.
 
 ### Claude
 

@@ -6,6 +6,7 @@ import re
 import secrets
 from html import escape
 
+import model_costs
 from runner.model_runtime import LEVELS, MODELS
 
 COLUMNS = (
@@ -209,7 +210,7 @@ def number(value):
     return "–" if value is None else f"{value:,}".replace(",", " ")
 
 
-def usage(metrics):
+def usage(metrics, started=None, fast=False):
     m = json.loads(metrics or "{}")
     if not m:
         return ""
@@ -218,17 +219,35 @@ def usage(metrics):
     )
     version = escape(m.get("version", "ukjent"))
     time = f"{m['elapsed_ms'] / 1000:.1f} s" if "elapsed_ms" in m else "–"
-    cost = f" · estimat USD {m['cost']:.4f}" if "cost" in m else ""
+    q = model_costs.estimate(m, started, fast)
+    cost = (
+        f" · estimert USD {model_costs.usd(q.usd)} (priser {q.card})"
+        if q
+        else " · estimat mangler"
+    )
+    if "cost" in m:
+        cost += f" · oppgitt av klienten USD {model_costs.usd(m['cost'])}"
     return f"<p><b>{version}</b> ({source}) · {time}{cost}<br>Tokens inn {number(m.get('input'))} · fra cache {number(m.get('cached'))} · ut {number(m.get('output'))} · resonnering {number(m.get('reasoning'))}</p>"
 
 
 def summary(db):
-    return db.execute("""SELECT coalesce(json_extract(metrics,'$.version'),provider) version,
+    # SQLite sums whole units before conversion to USD. No historical row is rewritten.
+    def nano_usd(metrics, started, fast):
+        q = model_costs.estimate(json.loads(metrics), started, fast)
+        return int(q.usd * 1_000_000_000) if q else None
+
+    db.create_function("nano_usd", 3, nano_usd)
+    return db.execute("""WITH measured AS MATERIALIZED (
+          SELECT metrics, provider, rating, nano_usd(metrics,coalesce(started,created),fast) AS amount
+          FROM codex_jobs WHERE json_extract(metrics,'$.input') IS NOT NULL
+        )
+        SELECT coalesce(json_extract(metrics,'$.version'),provider) version,
         count(*) jobs, sum(json_extract(metrics,'$.input')) incoming,
         sum(json_extract(metrics,'$.cached')) cached, sum(json_extract(metrics,'$.output')) outgoing,
         avg(rating) rating, count(rating) votes, sum(json_extract(metrics,'$.cost')) cost,
-        count(json_extract(metrics,'$.cost')) estimates
-        FROM codex_jobs WHERE json_extract(metrics,'$.input') IS NOT NULL
+        count(json_extract(metrics,'$.cost')) estimates, count(amount) priced,
+        CASE WHEN count(amount)=count(*) THEN sum(amount)/1000000000.0 END estimated_usd
+        FROM measured
         GROUP BY version ORDER BY incoming DESC""").fetchall()
 
 
@@ -249,7 +268,7 @@ def comparison(db, batch):
 
 
 def details(job, csrf):
-    text = usage(job["metrics"])
+    text = usage(job["metrics"], job["started"] or job["created"], job["fast"])
     if not job["model"]:
         return text
     speed = " · Fast bestilt" if job["fast"] else ""
@@ -305,10 +324,15 @@ def panel(db, csrf, projects, roles):
     rows = []
     totals = summary(db)
     for row in totals:
-        cost = f"{row['cost']:.3f} ({row['estimates']})" if row["estimates"] else "–"
+        cost = model_costs.usd(row["estimated_usd"])
+        average = model_costs.usd(
+            row["estimated_usd"] / row["jobs"]
+            if row["estimated_usd"] is not None
+            else None
+        )
         score = f"{row['rating']:.1f}/5 ({row['votes']})" if row["votes"] else "–"
         rows.append(
-            f"<tr><th>{escape(row['version'])}</th><td>{row['jobs']}</td><td>{number(row['incoming'])}</td><td>{number(row['cached'])}</td><td>{number(row['outgoing'])}</td><td>{number(row['incoming'] + row['outgoing']) if row['outgoing'] is not None else '–'}</td><td>{cost}</td><td>{score}</td></tr>"
+            f"<tr><th>{escape(row['version'])}</th><td>{row['jobs']}</td><td>{number(row['incoming'])}</td><td>{number(row['cached'])}</td><td>{number(row['outgoing'])}</td><td>{number(row['incoming'] + row['outgoing']) if row['outgoing'] is not None else '–'}</td><td>{row['priced']}/{row['jobs']}</td><td>{cost}</td><td>{average}</td><td>{score}</td></tr>"
         )
     if totals:
 
@@ -321,15 +345,25 @@ def panel(db, csrf, projects, roles):
 
         incoming, outgoing = total("incoming"), total("outgoing")
         combined = incoming + outgoing if outgoing is not None else None
+        estimated = total("estimated_usd")
+        average = model_costs.usd(
+            estimated / total("jobs") if estimated is not None else None
+        )
         rows.append(
-            f'<tr><th>Totalt</th><td>{total("jobs")}</td><td>{number(incoming)}</td><td>{number(total("cached"))}</td><td>{number(outgoing)}</td><td>{number(combined)}</td><td colspan="2"></td></tr>'
+            f"<tr><th>Totalt</th><td>{total('jobs')}</td><td>{number(incoming)}</td><td>{number(total('cached'))}</td><td>{number(outgoing)}</td><td>{number(combined)}</td><td>{total('priced')}/{total('jobs')}</td><td>{model_costs.usd(estimated)}</td><td>{average}</td><td></td></tr>"
         )
     status = " · ".join(
         f"{key.title()} {'tilgjengelig' if catalog.get(key) else 'ukjent'}"
         for key in MODELS
     )
+    rate_rows = []
+    for day, card in sorted(model_costs.CARDS.items(), reverse=True):
+        for name, rate in card.items():
+            rate_rows.append(
+                f"<tr><th>{escape(name)}</th><td>{day}</td><td>{rate.ordinary}</td><td>{rate.cached}</td><td>{rate.write} ({rate.retention})</td><td>{rate.output}</td></tr>"
+            )
     return f"""<details id="models"><summary><b>Modellvalg og forbruk</b> · {len(catalog)} modeller</summary>
-    <style>#models td,#models th{{padding:.35rem .55rem}}#models th:first-child{{text-align:left}}#models tbody tr:last-child{{font-weight:600;background:#e8f4ef}}</style><p>{status}</p>
+    <style>#models td,#models th{{padding:.35rem .55rem}}#models th:first-child{{text-align:left}}#models table:has(caption) tbody tr:last-child{{font-weight:600;background:#e8f4ef}}</style><p>{status}</p>
     <form method="post" action="/owner">
     <input type="hidden" name="csrf" value="{escape(csrf)}"><input type="hidden" name="kind" value="codex">
     <select aria-label="Prosjekt" name="project">{projects}</select>
@@ -339,7 +373,12 @@ def panel(db, csrf, projects, roles):
     <button {"disabled" if not options else ""}>Start vurdering</button></form>
     <p>Automatisk nivå bruker først risiko i teksten, deretter fagrollen. Fast bestilles bare ved eksplisitt valg. Dobbeltvurdering og sammenligning sender kun prosjekt, rolle og oppgavetekst til begge leverandører. Det gir to eller tre kjøringer uten tidligere svar.</p>
     <div style="overflow:auto"><table style="width:100%;text-align:right;white-space:nowrap"><caption>Alle målte oppdrag · hele installasjonen</caption>
-    <thead><tr><th>Modell</th><th>Antall</th><th>Inn</th><th>Herav cache</th><th>Ut</th><th>Sum</th><th>USD (antall)</th><th>Nytte</th></tr></thead>
+    <thead><tr><th>Modell</th><th>Antall</th><th>Inn</th><th>Herav cache</th><th>Ut</th><th>Sum</th><th>Priset</th><th>USD totalt</th><th>USD/oppdrag</th><th>Nytte</th></tr></thead>
     <tbody>{"".join(rows)}</tbody></table></div>
-    <small>Cache er inkludert i inn. USD er leverandørens estimat, ikke fakturert beløp. Strek betyr at data mangler. Historikk krever minst tre komplette sammenligninger med eierens vurdering per modell, rolle, nivå og prosjekt.</small>
+    <small>Cache er inkludert i inn. USD er beregnet med API-priser. Faktisk betaling og gjenværende abonnementskvote er ukjent. Strek betyr at minst ett estimat mangler. Historikk krever minst tre komplette sammenligninger med eierens vurdering per modell, rolle, nivå og prosjekt.</small>
+    <details><summary>Prishistorikk · USD per million tokens</summary>
+    <div style="overflow:auto"><table style="width:100%;text-align:right;white-space:nowrap"><thead>
+    <tr><th>Modell</th><th>Fra UTC</th><th>Vanlig inn</th><th>Cachetreff</th><th>Skriving (antatt varighet)</th><th>Ut</th></tr>
+    </thead><tbody>{"".join(rate_rows)}</tbody></table></div>
+    <small>Vi bruker prisene på startdatoen. Cachetreff og skriving trekkes fra ordinær input. Resonnering er inkludert i output. For Astra gjelder /long ved over 272 000 tokens inn i ett oppdrag. Fast dobler prisene. <a href="https://developers.openai.com/api/docs/models/gpt-6.3-astra">OpenAI</a> · <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic</a></small></details>
     </details>"""
