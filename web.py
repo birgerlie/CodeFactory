@@ -29,7 +29,6 @@ import factory as f
 import forum
 import learning
 import mcp_server
-import model_selection
 import outreach
 import overview
 import pilotgate
@@ -307,13 +306,6 @@ async def write(r):
             discovery.capture(form["project"], form["source"], form["body"])
             return RedirectResponse("/", 303)
         if form["kind"] == "codex" and os.environ.get("RUNNER_KEY"):
-            if form.get("preview") == "1":
-                return panel(
-                    "Automatisk modellvalg",
-                    dispatch.preview(
-                        form["project"], form["mode"], form.get("focus", "")
-                    ),
-                )
             dispatch.request(
                 form["project"],
                 form["mode"],
@@ -342,11 +334,6 @@ async def write(r):
                 )
             else:
                 f.record(db, project, node, "birger", form["recipient"], "note", body)
-    except model_selection.Unavailable as exc:
-        return panel(
-            "Modell utilgjengelig",
-            f'<p>{escape(str(exc))}</p><a href="/#models">Velg modell manuelt</a>',
-        )
     except (KeyError, ValueError):
         return PlainTextResponse("Kontroller prosjekt og node-ID", 400)
     return RedirectResponse("/", 303)

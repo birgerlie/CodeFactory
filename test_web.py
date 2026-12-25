@@ -263,17 +263,26 @@ class WebTests(unittest.TestCase):
                 "focus": "Refaktorer regler <tag>",
                 "preference": model_selection.ROUTE,
             }
-            preview = form | {"preview": "1"}
+            preview = form | {"preference": model_selection.PREVIEW}
             self.assertEqual(
                 self.client.post(
                     "/owner", data=preview | {"csrf": ""}, headers=headers
                 ).status_code,
                 403,
             )
-            out = self.client.post("/owner", data=preview, headers=headers)
+            out = self.client.post(
+                "/owner", data=preview, headers=headers, follow_redirects=True
+            )
             self.assertEqual(out.status_code, 200)
             self.assertIn("Astra · low", out.text)
             self.assertNotIn("<tag>", out.text)
+            with f.database() as db:
+                self.assertNotIn(
+                    "Refaktorer regler",
+                    db.execute("select data from model_preview").fetchone()[0],
+                )
+                db.execute("update model_preview set seen='2000-01-01'")
+            self.assertNotIn("Siste forhåndsvisning", self.client.get("/").text)
             with f.database() as db:
                 self.assertFalse(
                     db.execute(
@@ -290,7 +299,9 @@ class WebTests(unittest.TestCase):
             self.assertTrue(job["model"])
             self.assertNotIn("reason", job)
             dispatch.claim(chat=False, provider="claude")
-            unavailable = self.client.post("/owner", data=form, headers=headers)
+            unavailable = self.client.post(
+                "/owner", data=form, headers=headers, follow_redirects=True
+            )
             self.assertIn("Modell utilgjengelig", unavailable.text)
 
     def test_model_comparison_isolates_replies(self):

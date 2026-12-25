@@ -10,6 +10,7 @@ from runner import suites
 from runner.model_runtime import MODELS
 
 ROUTE = "model/auto/auto"
+PREVIEW = "model/preview/auto"
 LEVELS = suites.EFFORTS
 # Use one exercise per decision. Do not blend unrelated tasks or grading scales.
 SIGNALS = (

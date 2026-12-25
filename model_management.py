@@ -4,6 +4,7 @@ import json
 import math
 import re
 import secrets
+from dataclasses import asdict
 from html import escape
 
 import model_costs
@@ -59,6 +60,10 @@ def profile(role, focus):
 
 
 def init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS model_preview(
+        id INTEGER PRIMARY KEY CHECK(id=1),project TEXT NOT NULL,
+        data TEXT NOT NULL,seen TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute("DELETE FROM model_preview WHERE seen<datetime('now','-2 minutes')")
     db.execute("""CREATE TABLE IF NOT EXISTS model_access(
         provider TEXT PRIMARY KEY, catalog TEXT NOT NULL, seen TEXT NOT NULL)""")
 
@@ -133,10 +138,43 @@ def automatic_option(catalog):
     return ""
 
 
-def preview_button(catalog):
-    if not automatic_option(catalog):
+def save_preview(db, project, decisions=(), error=""):
+    # A single owner, one short-lived snapshot. Do not retain the focus or any HTML.
+    payload = {"choices": [asdict(d) for d in decisions], "error": error}
+    db.execute(
+        "INSERT OR REPLACE INTO model_preview(id,project,data) VALUES(1,?,?)",
+        (project, json.dumps(payload)),
+    )
+
+
+def last_preview(db):
+    row = db.execute("""SELECT project,data,seen FROM model_preview WHERE id=1
+        AND seen>=datetime('now','-2 minutes')""").fetchone()
+    if not row:
         return ""
-    return '<button type="submit" name="preview" value="1" formtarget="_blank" style="background:white;color:#09594d">Forhåndsvis automatisk valg</button>'
+    payload = json.loads(row["data"])
+    if payload["error"]:
+        return f'<p role="alert"><b>Modell utilgjengelig</b> · {escape(payload["error"])} Ingen oppdrag startet.</p>'
+    cards = []
+    for item in payload["choices"]:
+        ranking = tuple((v, selection.Candidate(**c)) for v, c in item.pop("ranking"))
+        cards.append(preview(selection.Decision(**item, ranking=ranking)))
+    return f"""<details id="selection-preview" open><summary><b>Siste forhåndsvisning</b> · {escape(row["project"])} · {escape(row["seen"])} UTC</summary>
+        <style>#selection-preview table{{width:100%;white-space:nowrap;text-align:right}}#selection-preview th:first-child{{text-align:left}}#selection-preview tbody tr:first-child{{background:#d9f0e5}}#selection-preview th,#selection-preview td{{padding:7px;border-bottom:1px solid #bdd3cd}}</style>
+        <p>Ingen oppdrag ble startet av forhåndsvisningen. Valget beregnes på nytt ved innsending.</p>
+        {"".join(cards)}<details><summary>Slik vektes målingene</summary>{POLICY}</details></details>"""
+
+
+def preview_form(csrf, projects, roles):
+    return f"""<details><summary>Forhåndsvis automatisk valg</summary>
+    <p>Se anbefalingen uten å starte oppdrag. Den vises øverst i to minutter.</p>
+    <form method="post" action="/owner">
+    <input type="hidden" name="csrf" value="{escape(csrf)}"><input type="hidden" name="kind" value="codex">
+    <input type="hidden" name="preference" value="{selection.PREVIEW}">
+    <select aria-label="Forhåndsvis repo" name="project">{projects}</select>
+    <select aria-label="Forhåndsvis rolle" name="mode">{roles}<option value="team">Hele repoteamet</option><option value="discovery">Brukerinnsikt · 3 roller</option></select>
+    <textarea name="focus" aria-label="Oppgave for forhåndsvisning" placeholder="Beskriv oppgaven" maxlength="500"></textarea>
+    <button>Vis anbefaling</button></form></details>"""
 
 
 def submit(db, project, role, focus, route):
@@ -426,7 +464,8 @@ def panel(db, csrf, projects, roles):
     <select aria-label="Modell og nivå" name="preference">{"".join(options)}</select>
     <textarea name="focus" aria-label="Oppgavetekst" placeholder="Beskriv oppgaven og ta med nødvendig grunnlag" maxlength="500" required></textarea>
     <button {"disabled" if not options else ""}>Start vurdering</button>
-    {preview_button(catalog)}</form>
+    </form>
+    {preview_form(csrf, projects, roles)}
     <details><summary>Hvordan velges modell og nivå?</summary>{POLICY}</details>
     <p>Automatisk velger Claude eller Codex. Med fast modell og automatisk nivå bruker vi først risiko i teksten, deretter fagrollen. Fast bestilles bare ved eksplisitt valg. Dobbeltvurdering og sammenligning sender kun prosjekt, rolle og oppgavetekst til begge leverandører. Det gir to eller tre kjøringer uten tidligere svar.</p>
     <div style="overflow:auto"><table style="width:100%;text-align:right;white-space:nowrap"><caption>Alle målte oppdrag · hele installasjonen</caption>

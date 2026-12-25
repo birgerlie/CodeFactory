@@ -219,7 +219,7 @@ Ved endring av [modellregisteret](runner/model_runtime.py) må begge kjørerne o
 
 #### Automatisk valg av modell og resonneringsnivå
 
-**Automatisk · modell og nivå** er forhåndsvalgt for nye oppdrag i eierens to skjemaer når en kjører tilbyr et ordinært nivå. Velg **Forhåndsvis automatisk valg** for å se anbefaling og kvalifiserte alternativer per rolle uten å sende noe til modellene. Innsending beregner valget på nytt. Begrunnelsen lagres i oppdragets `reason`. Åpne det i oppdragslisten for å se hvilke målinger eller hvilken reserve som ble brukt.
+**Automatisk · modell og nivå** er forhåndsvalgt for nye oppdrag i eierens to skjemaer når en kjører tilbyr et ordinært nivå. Åpne **Modellvalg og forbruk → Forhåndsvis automatisk valg**, velg rolle eller team og trykk **Vis anbefaling**. Ingen oppdrag startes. Siste forhåndsvisning vises øverst i to minutter. Kun prosjektnavn og strukturerte anbefalinger eller en statusmelding lagres midlertidig, uten oppgavetekst. Innsending beregner valget på nytt. Begrunnelsen lagres i oppdragets `reason`. Åpne det i oppdragslisten for å se hvilke målinger eller hvilken reserve som ble brukt.
 
 1. [Velgeren](model_selection.py) gjenkjenner oppgavetyper på norsk og engelsk. For tekniske roller sjekkes kodegjennomgang, testdesign, feilsøking, arkitektur, refaktorering og SQL i den rekkefølgen. Første treff velger én relevant oppgave. Arkitekt, refaktoreringsansvarlig, QA og kodegransker kan bruke sin fagoppgave ved manglende treff. Små tekstendringer og roller uten en relevant prøve bruker profil.
 2. Kun nivåene low, medium og high som er meldt tilgjengelige de siste to minuttene, kan velges. Risikotreff, sikkerhet og lansering krever high. Arkitekt, principal og database krever minst medium med unntak for små tekstendringer. Risiko går foran enkle endringer.
@@ -238,7 +238,7 @@ Dette er startverdier for beslutningsregelen. Testene måler små, syntetiske op
 
 Ruten `model/auto/auto` velger separat for hver rolle i teamet eller brukerinnsiktsgruppen. Den bestiller aldri Fast, xhigh, max eller betalt API som reserve. Eksplisitte modeller, nivåer, sammenligninger, leverandørvalg og eksisterende `auto` for Codex har uendret betydning. GitHub-utløsere og pilotvurderinger er fortsatt knyttet til Codex. Valget låses ved kølegging.
 
-Ved uventede valg kan eieren straks bruke manuell modell eller rolleprofil. Nettappen kan tilbakeføres alene. Det er ingen endring i kjørepakker, databaseformat eller pågående oppdrag. [Testene](test_model_selection.py) bruker syntetiske målinger.
+Ved uventede valg kan eieren straks bruke manuell modell eller rolleprofil. Nettappen kan tilbakeføres alene. Forhåndsvisningen bruker en egen tabell med høyst én rad, som eldre versjoner ignorerer. Kjørepakker og pågående oppdrag er uendret. [Testene](test_model_selection.py) bruker syntetiske målinger.
 
 #### Kostnad per oppdrag og per vellykket resultat
 

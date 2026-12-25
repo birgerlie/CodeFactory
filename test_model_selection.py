@@ -131,7 +131,11 @@ class SelectionTests(unittest.TestCase):
     def test_real_queue_uses_matching_case_and_records_reason(self):
         with factory.database() as db:
             seed(db)
-        preview = dispatch.preview(PROJECT, "backend", "Refaktorer statuslogikken")
+        dispatch.request(
+            PROJECT, "backend", "Refaktorer statuslogikken", selection.PREVIEW
+        )
+        with factory.database() as db:
+            preview = management.last_preview(db)
         self.assertIn("Astra · low", preview)
         self.assertIn("Kvalifiserte alternativer", preview)
         self.assertNotIn("ignore selection", preview)
@@ -231,8 +235,8 @@ class SelectionTests(unittest.TestCase):
                 "UPDATE model_access SET catalog=?",
                 (json.dumps({"astra": ["medium"]}),),
             )
-        with self.assertRaises(selection.Unavailable):
-            dispatch.request(project, "team", "", selection.ROUTE)
+        self.assertEqual(dispatch.request(project, "team", "", selection.ROUTE), 0)
+        self.assertIn("Modell utilgjengelig", dispatch.panel("test"))
         with factory.database() as db:
             self.assertFalse(db.execute("SELECT 1 FROM codex_jobs").fetchone())
         dispatch.claim(provider="claude", catalog=CLAUDE)
@@ -254,4 +258,4 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dispatch.request(project, "team", "x", "model/opus/medium")
         with self.assertRaises(ValueError):
-            dispatch.preview("other/repo", "qa", "x")
+            dispatch.request("other/repo", "qa", "x", selection.PREVIEW)

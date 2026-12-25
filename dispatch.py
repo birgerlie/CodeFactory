@@ -108,25 +108,6 @@ def roles_for(project, mode):
     return [mode]
 
 
-def preview(project, mode, focus):
-    if len(focus) > 500:
-        raise ValueError("For lang oppgave")
-    roles = roles_for(project, mode)
-    with f.database() as db:
-        catalog = models.available(db)
-        cards = [
-            models.preview(models.automatic_choice(db, role, focus, catalog))
-            for role in roles
-        ]
-    return (
-        """<style>body{max-width:940px;margin:4vh auto}h1{font-size:clamp(30px,5vw,48px)}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:15px}td,th{padding:7px;border-bottom:1px solid #bdd3cd;text-align:right}th:first-child{text-align:left}tbody tr:first-child{background:#d9f0e5}caption{text-align:left;font-weight:bold}</style>
-    <p>Kun forhåndsvisning. Ingen oppdrag er startet. Valget beregnes på nytt ved innsending.</p>"""
-        + "".join(cards)
-        + models.POLICY
-        + '<a href="/#models">Tilbake til modellvalg</a>'
-    )
-
-
 def request(
     project, mode, focus="", preference="auto", discussion=None, provider="codex"
 ):
@@ -137,14 +118,33 @@ def request(
             init(db)
             return benchmarks.schedule(db, project, preference, models.available(db))
     if preference.startswith(("model/", "rate/")):
-        if discussion or (mode not in MODES and preference != selection.ROUTE):
-            raise ValueError("Velg en enkeltrolle")
+        automatic = preference in (selection.ROUTE, selection.PREVIEW)
+        if discussion or (mode not in MODES and not automatic) or len(focus) > 500:
+            raise ValueError("Velg en enkeltrolle og et kort tema")
         roles = roles_for(project, mode)
-        with f.database() as db:
-            init(db)
-            return sum(
-                models.submit(db, project, role, focus, preference) for role in roles
-            )
+        try:
+            with f.database() as db:
+                init(db)
+                if preference == selection.PREVIEW:
+                    catalog = models.available(db)
+                    decisions = [
+                        models.automatic_choice(db, role, focus, catalog)
+                        for role in roles
+                    ]
+                    models.save_preview(db, project, decisions)
+                    return 0
+                if automatic:
+                    db.execute("DELETE FROM model_preview")
+                return sum(
+                    models.submit(db, project, role, focus, preference)
+                    for role in roles
+                )
+        except selection.Unavailable as exc:
+            # The transaction above has rolled back, including any earlier team roles.
+            with f.database() as db:
+                init(db)
+                models.save_preview(db, project, error=str(exc))
+            return 0
     # The existing owner form sends one route through its preference field.
     if preference == "claude":
         provider, preference = "claude", "auto"
@@ -306,6 +306,7 @@ def panel(csrf):
             j["batch"]: models.comparison(db, j["batch"]) for j in jobs if j["batch"]
         }
         catalog = models.available(db)
+        previous = models.last_preview(db)
         trials = benchmark_view.panel(db, csrf, catalog)
         management = models.panel(
             db,
@@ -351,6 +352,7 @@ def panel(csrf):
         )
 
     html = f"""<section><b>Codex</b> · {status}<br><b>Claude</b> · {claude_status}
+    {previous}
     <p>Velg et repo og få en vurdering basert på siste GitHub-oversikt. Oppdraget endrer ingen filer.</p>
     <style>select,button,input,textarea{{font:inherit;border-radius:7px;padding:9px;border:1px solid #adc7bf;max-width:100%;margin:3px}}button{{background:#09594d;color:white;cursor:pointer}}textarea{{width:90%}}</style>
     <form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}">
@@ -359,7 +361,7 @@ def panel(csrf):
     <select name="mode" aria-label="Velg oppdrag"><option value="team">Hele repoteamet</option><option value="discovery">Brukerinnsikt · 3 roller</option>{options(MODES)}</select>
     <input name="focus" maxlength="500" placeholder="Hva bør vi undersøke?" aria-label="Tema">
     <select name="preference" aria-label="Tilgang">{models.automatic_option(catalog)}<option value="auto" {codex_disabled}>Codex · ChatGPT først</option><option value="api" {api_disabled}>Codex · Betalt API direkte</option><option value="claude" {claude_disabled}>Claude · abonnement</option></select>
-    <button {disabled}>Kjør oppdrag</button>{models.preview_button(catalog)}<small> Automatisk velger Claude eller Codex per rolle blant tilkoblede abonnementer. «Codex · ChatGPT først» kan bruke betalt API som reserve. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk Codex-analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
+    <button {disabled}>Kjør oppdrag</button><small> Automatisk velger Claude eller Codex per rolle blant tilkoblede abonnementer. «Codex · ChatGPT først» kan bruke betalt API som reserve. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk Codex-analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
     html += management + trials
     for j in jobs:
         batch = (
