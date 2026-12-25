@@ -6,5 +6,6 @@ RUN uv sync --frozen --no-dev
 COPY *.py pilot_release.json voice.js service.schema.json ./
 COPY services ./services
 COPY skills ./skills
+COPY runner/model_runtime.py ./runner/model_runtime.py
 ENV FACTORY_HOME=/data PORT=8080
 CMD ["sh","-c","umask 077; exec .venv/bin/uvicorn web:app --host 0.0.0.0 --port $PORT --no-access-log"]

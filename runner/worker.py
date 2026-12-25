@@ -8,6 +8,11 @@ import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+if __package__:
+    from . import model_runtime as models
+else:
+    import model_runtime as models
+
 URL = "https://codefactory-production-873ff543.up.railway.app/runner"
 ROLES = json.loads(Path(__file__).with_name("roles.json").read_text())
 PROJECTS = {
@@ -112,10 +117,12 @@ def analyze(job, api=False):
             "exec",
             "--ignore-user-config",
             "--ephemeral",
+            "--json",
             "--sandbox",
             "read-only",
             "--skip-git-repo-check",
             *flags,
+            *models.flags(job, "codex"),
             "-o",
             str(answer),
             "-",
@@ -129,8 +136,7 @@ def analyze(job, api=False):
             cwd=d,
             env=env,
             input=prompt.encode(),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             timeout=300,
             check=False,
         )
@@ -141,12 +147,15 @@ def analyze(job, api=False):
         body = answer.read_text().strip()[:5000]
         if not body:
             raise ValueError()
+        job["metrics"] = models.codex_report(prompt, p.stdout, job)
         return body
 
 
 def run_job(job, chat, api):
     used = "ingen"
     try:
+        if job.get("model") and not chat:
+            raise RuntimeError()
         if job.get("preference") == "api":
             if not api:
                 raise RuntimeError()
@@ -157,7 +166,7 @@ def run_job(job, chat, api):
             try:
                 return analyze(job), True, used
             except SessionExpired:
-                if not api:
+                if job.get("model") or not api:
                     raise RuntimeError() from None
         if api:
             used = "API-reserve"
@@ -171,14 +180,30 @@ def run_job(job, chat, api):
         )
 
 
+def metrics(job, start):
+    return {
+        **job.get("metrics", {}),
+        "elapsed_ms": round(1000 * (time.monotonic() - start)),
+    }
+
+
 def cycle():
     chat = signed_in()
     api = bool(os.getenv("CODEX_API_KEY", "").strip())
-    job = rpc(op="claim", chat=chat, api=api)
+    job = rpc(op="claim", chat=chat, api=api, models=models.catalog("codex", ENV, chat))
     if not job:
         return
+    start = time.monotonic()
     body, ok, used = run_job(job, chat, api)
-    rpc(op="finish", id=job["id"], ticket=job["ticket"], body=body, ok=ok, used=used)
+    rpc(
+        op="finish",
+        id=job["id"],
+        ticket=job["ticket"],
+        body=body,
+        ok=ok,
+        used=used,
+        metrics=metrics(job, start),
+    )
     print("job", job["id"], "finished", ok, used)
 
 

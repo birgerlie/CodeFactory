@@ -1,5 +1,6 @@
 """Owner jobs and bounded GitHub triggers. No shell commands or free-form prompts over the wire."""
 
+import json
 import os
 import secrets
 from html import escape
@@ -7,6 +8,7 @@ from html import escape
 import board
 import build_roles
 import factory as f
+import model_management as models
 import teams
 
 MODES = build_roles.role_labels()
@@ -46,9 +48,11 @@ def init(db):
         ("used", "TEXT"),
         ("discussion", "TEXT"),
         ("provider", "TEXT NOT NULL DEFAULT 'codex'"),
+        *models.COLUMNS,
     ]:
         if key not in columns:
             db.execute(f"ALTER TABLE codex_jobs ADD COLUMN {key} {definition}")
+    models.init(db)
     db.execute(
         "CREATE TABLE IF NOT EXISTS capabilities (id INTEGER PRIMARY KEY,chat INTEGER,api INTEGER,seen TEXT)"
     )
@@ -90,6 +94,12 @@ def automatic(project, role, event, focus):
 def request(
     project, mode, focus="", preference="auto", discussion=None, provider="codex"
 ):
+    if preference.startswith(("model/", "rate/")):
+        if project not in teams.TEAMS or mode not in MODES or discussion:
+            raise ValueError("Velg en enkeltrolle")
+        with f.database() as db:
+            init(db)
+            return models.submit(db, project, mode, focus, preference)
     # The existing owner form sends one route through its preference field.
     if preference == "claude":
         provider, preference = "claude", "auto"
@@ -128,7 +138,7 @@ def request(
         ).rowcount
 
 
-def claim(chat=True, api=False, provider="codex"):
+def claim(chat=True, api=False, provider="codex", catalog=None):
     if provider not in PROVIDERS or (provider != "codex" and api):
         raise ValueError("Ugyldig leverandør")
     with f.database() as db:
@@ -137,6 +147,7 @@ def claim(chat=True, api=False, provider="codex"):
             "INSERT OR REPLACE INTO capabilities VALUES(?,?,?,CURRENT_TIMESTAMP)",
             (PROVIDERS[provider][0], int(chat), int(api)),
         )
+        advertised = models.heartbeat(db, provider, catalog, chat)
         # Existing automatic pilot reviews are explicitly tied to Codex.
         if provider == "codex":
             if not (chat or api):
@@ -150,14 +161,18 @@ def claim(chat=True, api=False, provider="codex"):
             return {}
         row = db.execute(
             """UPDATE codex_jobs SET state='kjører',started=CURRENT_TIMESTAMP,ticket=?
-        WHERE id=(SELECT min(id) FROM codex_jobs WHERE state='venter' AND provider=? AND (preference='auto' OR ?=1))
-        RETURNING id,project,mode,ticket,focus,preference,discussion,provider""",
-            (secrets.token_urlsafe(32), provider, int(api)),
+        WHERE id=(SELECT min(id) FROM codex_jobs WHERE state='venter' AND provider=? AND (preference='auto' OR ?=1)
+            AND (model IS NULL OR EXISTS (
+                SELECT 1 FROM json_each(?) catalog WHERE catalog.key=codex_jobs.model
+                AND effort IN (SELECT value FROM json_each(catalog.value))
+                AND (fast=0 OR 'fast' IN (SELECT value FROM json_each(catalog.value))))))
+        RETURNING id,project,mode,ticket,focus,preference,discussion,provider,model,effort,fast,batch""",
+            (secrets.token_urlsafe(32), provider, int(api), json.dumps(advertised)),
         ).fetchone()
         return dict(row) if row else {}
 
 
-def finish(job, ticket, body, ok, used="ukjent", provider="codex"):
+def finish(job, ticket, body, ok, used="ukjent", provider="codex", metrics=None):
     if provider not in PROVIDERS:
         raise ValueError("invalid provider")
     allowed = (
@@ -170,10 +185,32 @@ def finish(job, ticket, body, ok, used="ukjent", provider="codex"):
     f.check(body, ticket)
     with f.database() as db:
         init(db)
+        measured = models.measurement(metrics)
+        requested = db.execute(
+            "SELECT model FROM codex_jobs WHERE id=? AND provider=?", (job, provider)
+        ).fetchone()
+        if (
+            requested
+            and requested[0]
+            and ok
+            and measured.get("version") != models.MODELS[requested[0]][1]
+        ):
+            body, ok = (
+                "Modellversjon kunne ikke bekreftes. Resultatet er utelatt.",
+                False,
+            )
         row = db.execute(
-            """UPDATE codex_jobs SET result=?,state=?,ticket=NULL,used=?
+            """UPDATE codex_jobs SET metrics=?,result=?,state=?,ticket=NULL,used=?
         WHERE id=? AND ticket=? AND provider=? AND state='kjører' RETURNING project,mode,discussion,focus""",
-            (body, "ferdig" if ok else "feilet", used, job, ticket, provider),
+            (
+                json.dumps(measured),
+                body,
+                "ferdig" if ok else "feilet",
+                used,
+                job,
+                ticket,
+                provider,
+            ),
         ).fetchone()
         import requestflow
 
@@ -211,6 +248,21 @@ def panel(csrf):
         jobs = db.execute(
             "SELECT * FROM codex_jobs ORDER BY id DESC LIMIT 8"
         ).fetchall()
+        comparisons = {
+            j["batch"]: models.comparison(db, j["batch"]) for j in jobs if j["batch"]
+        }
+        management = models.panel(
+            db,
+            csrf,
+            "".join(
+                f'<option value="{escape(k)}">{escape(k.split("/")[-1])}</option>'
+                for k in teams.TEAMS
+            ),
+            "".join(
+                f'<option value="{escape(k)}">{escape(v)}</option>'
+                for k, v in MODES.items()
+            ),
+        )
     h = escape
     api = bool(caps and caps["api"])
     chat = bool(caps and caps["chat"])
@@ -252,8 +304,14 @@ def panel(csrf):
     <input name="focus" maxlength="500" placeholder="Hva bør vi undersøke?" aria-label="Tema">
     <select name="preference" aria-label="Tilgang"><option value="auto" {codex_disabled}>Codex · ChatGPT først</option><option value="api" {api_disabled}>Codex · Betalt API direkte</option><option value="claude" {claude_disabled}>Claude · abonnement</option></select>
     <button {disabled}>Kjør oppdrag</button><small> Kun Codex bruker betalt API som reserve ved manglende innlogging og konfigurert nøkkel. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk Codex-analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
+    html += management
     for j in jobs:
-        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {h(j["provider"].title())} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small>{h(j["created"])} UTC</small><p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
+        batch = (
+            (" · " + j["batch"][:8] + " · " + comparisons[j["batch"]])
+            if j["batch"]
+            else ""
+        )
+        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {h((j["model"] or j["provider"]).title())} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small>{h(j["created"])} UTC{h(batch)}</small>{models.details(j, csrf)}<p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
     return html + "</section>"
 
 
@@ -268,8 +326,6 @@ async def runner(r):
         raw.extend(part)
         if len(raw) > 48000:
             return JSONResponse({}, 413)
-    import json
-
     try:
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("provider", "codex") != provider:
@@ -288,7 +344,12 @@ async def runner(r):
                 data.get("chat", provider == "codex") is True,
                 data.get("api") is True,
                 provider,
+                data.get("models"),
             )
+            if job and job.get("batch"):
+                # Identical inputs. Never include earlier replies or changing project state.
+                job["context"] = {"project": job["project"], "focus": job.pop("focus")}
+                return JSONResponse(job)
             if job:
                 import requestflow
 
@@ -378,6 +439,7 @@ async def runner(r):
                 data["ok"] is True,
                 data.get("used", "ukjent"),
                 provider,
+                data.get("metrics"),
             )
             return JSONResponse({"received": True})
     except (KeyError, ValueError, TypeError):

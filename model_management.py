@@ -1,0 +1,345 @@
+"""Policy, comparable role jobs and provider-reported usage in the existing queue."""
+
+import json
+import math
+import re
+import secrets
+from html import escape
+
+from runner.model_runtime import LEVELS, MODELS
+
+COLUMNS = (
+    ("model", "TEXT"),
+    ("effort", "TEXT"),
+    ("fast", "INTEGER DEFAULT 0"),
+    ("batch", "TEXT"),
+    ("reason", "TEXT"),
+    ("rating", "INTEGER"),
+    ("metrics", "TEXT"),
+)
+PROFILES = {
+    "opus": {
+        "architect",
+        "backend",
+        "database",
+        "frontend",
+        "principal",
+        "refactor",
+        "security",
+    },
+    "fable": {
+        "design",
+        "feedback",
+        "manager",
+        "pilot",
+        "product",
+        "research",
+        "strategy",
+        "success",
+    },
+}
+HIGH = {"architect", "security", "database", "principal", "release"}
+RISK = re.compile(
+    r"migras|migrer|migrat|betal|payment|sikkerhet|security|tilgang|auth|datatap|data loss|produksjon|production|rollback|concurren|samtidig|race condition|personvern|privacy"
+)
+SIMPLE = re.compile(
+    r"typo|stavefeil|skrivefeil|navneendring|rename|rett navn|formatering|formatting"
+)
+
+
+def profile(role, focus):
+    key = next((key for key, roles in PROFILES.items() if role in roles), "astra")
+    if RISK.search(focus.casefold()):
+        return key, "high", "Oppgaven berører risiko"
+    if SIMPLE.search(focus.casefold()):
+        return key, "low", "Liten tekst- eller navneendring"
+    return key, "high" if role in HIGH else "medium", "Standard for rollen"
+
+
+def init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS model_access(
+        provider TEXT PRIMARY KEY, catalog TEXT NOT NULL, seen TEXT NOT NULL)""")
+
+
+def heartbeat(db, provider, models, online):
+    valid = {}
+    for name, (vendor, _) in MODELS.items():
+        levels = models.get(name) if isinstance(models, dict) else None
+        if (
+            online
+            and vendor == provider
+            and isinstance(levels, list)
+            and any(x in levels for x in LEVELS)
+        ):
+            valid[name] = [x for x in LEVELS if x in levels]
+            if vendor == "codex" and "fast" in levels:
+                valid[name].append("fast")
+    db.execute(
+        "INSERT OR REPLACE INTO model_access VALUES(?,?,CURRENT_TIMESTAMP)",
+        (provider, json.dumps(valid)),
+    )
+    return valid
+
+
+def available(db):
+    result = {}
+    for row in db.execute(
+        "SELECT catalog FROM model_access WHERE seen>=datetime('now','-2 minutes')"
+    ):
+        result.update(json.loads(row[0]))
+    return result
+
+
+def ranked(db, project, role, level, candidates):
+    # Only compare owner ratings from complete matched batches, never provider text.
+    scores = {k: [] for k in candidates}
+    groups = {}
+    for row in db.execute(
+        """SELECT model,rating,batch,metrics FROM codex_jobs
+            WHERE project=? AND mode=? AND effort=? AND batch IS NOT NULL
+            AND state='ferdig' AND rating IS NOT NULL AND fast=0""",
+        (project, role, level),
+    ):
+        m = json.loads(row["metrics"] or "{}")
+        key = row["model"]
+        if key in scores and m.get("version") == MODELS[key][1] and m.get("prompt"):
+            groups.setdefault((row["batch"], m["prompt"]), {})[key] = row["rating"]
+    for group in groups.values():
+        if set(group) == set(candidates):
+            for k, values in scores.items():
+                values.append(group[k])
+    if len(candidates) < 2 or min(map(len, scores.values())) < 3:
+        return None
+    best = max(sum(v) for v in scores.values())
+    winners = [k for k, v in scores.items() if sum(v) == best]
+    return winners[0] if len(winners) == 1 else None
+
+
+def submit(db, project, role, focus, route):
+    parts = route.split("/")
+    if len(parts) != 3:
+        raise ValueError("Ugyldig modellvalg")
+    action, choice, level = parts
+    if action == "rate":
+        if level not in {"1", "2", "3", "4", "5"} or not re.fullmatch(
+            r"[0-9]{1,18}", choice
+        ):
+            raise ValueError("Ugyldig vurdering")
+        return db.execute(
+            """UPDATE codex_jobs SET rating=? WHERE id=? AND project=?
+            AND mode=? AND state='ferdig' AND model IS NOT NULL""",
+            (int(level), choice, project, role),
+        ).rowcount
+    if action != "model" or not focus.strip() or len(focus) > 500:
+        raise ValueError("Velg rolle og oppgave")
+    default, automatic, reason = profile(role, focus)
+    fast = choice == "astra-fast"
+    if fast:
+        choice = "astra"
+    if level == "auto":
+        level = automatic
+    else:
+        reason = "Manuelt nivå"
+    if level not in LEVELS:
+        raise ValueError("Ugyldig nivå")
+    catalog = available(db)
+    eligible = [k for k in MODELS if level in catalog.get(k, ())]
+    if choice in ("profile", "history"):
+        best = (
+            ranked(db, project, role, level, eligible) if choice == "history" else None
+        )
+        keys = [best or default]
+        reason += " · vurderte sammenligninger" if best else " · rolleprofil"
+    elif choice == "compare":
+        keys = list(MODELS)
+    elif choice == "review":
+        keys = [default, "opus" if default == "astra" else "astra"]
+    else:
+        keys = [choice]
+    if not set(keys) <= set(eligible) or (fast and "fast" not in catalog["astra"]):
+        raise ValueError("Valgt modell eller nivå er utilgjengelig")
+    batch = secrets.token_hex(8) if len(keys) > 1 else None
+    for key in keys:
+        if db.execute(
+            """SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND model=?
+            AND state IN ('venter','kjører')""",
+            (project, role, key),
+        ).fetchone():
+            return 0
+    for key in keys:
+        db.execute(
+            """INSERT INTO codex_jobs(project,mode,focus,provider,model,effort,fast,batch,reason)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (
+                project,
+                role,
+                focus,
+                MODELS[key][0],
+                key,
+                level,
+                int(fast),
+                batch,
+                reason,
+            ),
+        )
+    return len(keys)
+
+
+def measurement(data):
+    if not isinstance(data, dict):
+        return {}
+    result = {}
+    for key in ("input", "output", "cached", "cache_write", "reasoning", "elapsed_ms"):
+        n = data.get(key)
+        if type(n) is int and 0 <= n < 10**12:
+            result[key] = n
+    cost = data.get("cost")
+    if type(cost) in (int, float) and 0 <= cost < 100000 and math.isfinite(cost):
+        result["cost"] = cost
+    if re.fullmatch(r"[a-zA-Z0-9_.:-]{1,96}", str(data.get("version") or "")):
+        result["version"] = str(data["version"])
+    if data.get("source") in ("cli", "reported", "unknown"):
+        result["source"] = data["source"]
+    if re.fullmatch("[a-f0-9]{64}", str(data.get("prompt") or "")):
+        result["prompt"] = data["prompt"]
+    return result
+
+
+def number(value):
+    return "–" if value is None else f"{value:,}".replace(",", " ")
+
+
+def usage(metrics):
+    m = json.loads(metrics or "{}")
+    if not m:
+        return ""
+    source = {"cli": "CLI-valg", "reported": "rapportert", "unknown": "ukjent"}.get(
+        m.get("source"), "ukjent"
+    )
+    version = escape(m.get("version", "ukjent"))
+    time = f"{m['elapsed_ms'] / 1000:.1f} s" if "elapsed_ms" in m else "–"
+    cost = f" · estimat USD {m['cost']:.4f}" if "cost" in m else ""
+    return f"<p><b>{version}</b> ({source}) · {time}{cost}<br>Tokens inn {number(m.get('input'))} · fra cache {number(m.get('cached'))} · ut {number(m.get('output'))} · resonnering {number(m.get('reasoning'))}</p>"
+
+
+def summary(db):
+    return db.execute("""SELECT coalesce(json_extract(metrics,'$.version'),provider) version,
+        count(*) jobs, sum(json_extract(metrics,'$.input')) incoming,
+        sum(json_extract(metrics,'$.cached')) cached, sum(json_extract(metrics,'$.output')) outgoing,
+        avg(rating) rating, count(rating) votes, sum(json_extract(metrics,'$.cost')) cost,
+        count(json_extract(metrics,'$.cost')) estimates
+        FROM codex_jobs WHERE json_extract(metrics,'$.input') IS NOT NULL
+        GROUP BY version ORDER BY incoming DESC""").fetchall()
+
+
+def comparison(db, batch):
+    rows = db.execute(
+        "SELECT state,metrics FROM codex_jobs WHERE batch=?", (batch,)
+    ).fetchall()
+    hashes = [json.loads(r["metrics"] or "{}").get("prompt") for r in rows]
+    if any(r["state"] in ("venter", "kjører") for r in rows):
+        return "Pågår"
+    if any(r["state"] != "ferdig" for r in rows) or not all(hashes):
+        return "Ufullstendig"
+    return (
+        "Identisk oppgavetekst"
+        if len(set(hashes)) == 1
+        else "Ulik tekst – utelat fra sammenligning"
+    )
+
+
+def details(job, csrf):
+    text = usage(job["metrics"])
+    if not job["model"]:
+        return text
+    speed = " · Fast bestilt" if job["fast"] else ""
+    text += f"<p>{escape(job['model'].title())} · {escape(job['effort'])}{speed} · {escape(job['reason'])}</p>"
+    if job["state"] == "ferdig":
+        fields = {
+            "kind": "codex",
+            "csrf": csrf,
+            "project": job["project"],
+            "mode": job["mode"],
+        }
+        text += '<form action="/owner" method="post">' + "".join(
+            f'<input type="hidden" name="{key}" value="{escape(value)}">'
+            for key, value in fields.items()
+        )
+        text += "<small>Nytte · 1 lite nyttig til 5 svært nyttig</small><br>"
+        for score in range(1, 6):
+            text += f'<button name="preference" aria-pressed="{str(score == job["rating"]).lower()}" value="rate/{job["id"]}/{score}">{score}{" ✓" if score == job["rating"] else ""}</button>'
+        text += "</form>"
+    return text
+
+
+def panel(db, csrf, projects, roles):
+    catalog = available(db)
+    options = []
+    for key, name in (
+        ("profile", "Rolleprofil"),
+        ("history", "Historikk med rolleprofil som reserve"),
+        ("review", "Uavhengig dobbeltvurdering"),
+        ("compare", "Sammenlign alle tre"),
+        ("opus", "Opus 5.6"),
+        ("fable", "Fable 5.2"),
+        ("astra", "GPT-6.3 Astra"),
+        ("astra-fast", "Astra Fast · økt kvotebruk"),
+    ):
+        levels = catalog.get(key.removesuffix("-fast"), [])
+        if key == "astra-fast" and "fast" not in levels:
+            continue
+        if key in ("profile", "history", "review", "compare"):
+            if not all(catalog.get(k) for k in MODELS):
+                continue
+            levels = [x for x in LEVELS if all(x in catalog[k] for k in MODELS)]
+        if not levels:
+            continue
+        items = "".join(
+            f'<option value="model/{key}/{level}">{name} · {label}</option>'
+            for level, label in [
+                ("auto", "etter oppgave og rolle"),
+                *((x, x) for x in LEVELS if x in levels),
+            ]
+        )
+        options.append(f'<optgroup label="{name}">{items}</optgroup>')
+    rows = []
+    totals = summary(db)
+    for row in totals:
+        cost = f"{row['cost']:.3f} ({row['estimates']})" if row["estimates"] else "–"
+        score = f"{row['rating']:.1f}/5 ({row['votes']})" if row["votes"] else "–"
+        rows.append(
+            f"<tr><th>{escape(row['version'])}</th><td>{row['jobs']}</td><td>{number(row['incoming'])}</td><td>{number(row['cached'])}</td><td>{number(row['outgoing'])}</td><td>{number(row['incoming'] + row['outgoing']) if row['outgoing'] is not None else '–'}</td><td>{cost}</td><td>{score}</td></tr>"
+        )
+    if totals:
+
+        def total(field):
+            return (
+                sum(r[field] for r in totals)
+                if all(r[field] is not None for r in totals)
+                else None
+            )
+
+        incoming, outgoing = total("incoming"), total("outgoing")
+        combined = incoming + outgoing if outgoing is not None else None
+        rows.append(
+            f'<tr><th>Totalt</th><td>{total("jobs")}</td><td>{number(incoming)}</td><td>{number(total("cached"))}</td><td>{number(outgoing)}</td><td>{number(combined)}</td><td colspan="2"></td></tr>'
+        )
+    status = " · ".join(
+        f"{key.title()} {'tilgjengelig' if catalog.get(key) else 'ukjent'}"
+        for key in MODELS
+    )
+    return f"""<details id="models"><summary><b>Modellvalg og forbruk</b> · {len(catalog)} modeller</summary>
+    <style>#models td,#models th{{padding:.35rem .55rem}}#models th:first-child{{text-align:left}}#models tbody tr:last-child{{font-weight:600;background:#e8f4ef}}</style><p>{status}</p>
+    <form method="post" action="/owner">
+    <input type="hidden" name="csrf" value="{escape(csrf)}"><input type="hidden" name="kind" value="codex">
+    <select aria-label="Prosjekt" name="project">{projects}</select>
+    <select aria-label="Fagrolle" name="mode">{roles}</select>
+    <select aria-label="Modell og nivå" name="preference">{"".join(options)}</select>
+    <textarea name="focus" aria-label="Oppgavetekst" placeholder="Beskriv oppgaven og ta med nødvendig grunnlag" maxlength="500" required></textarea>
+    <button {"disabled" if not options else ""}>Start vurdering</button></form>
+    <p>Automatisk nivå bruker først risiko i teksten, deretter fagrollen. Fast bestilles bare ved eksplisitt valg. Dobbeltvurdering og sammenligning sender kun prosjekt, rolle og oppgavetekst til begge leverandører. Det gir to eller tre kjøringer uten tidligere svar.</p>
+    <div style="overflow:auto"><table style="width:100%;text-align:right;white-space:nowrap"><caption>Alle målte oppdrag · hele installasjonen</caption>
+    <thead><tr><th>Modell</th><th>Antall</th><th>Inn</th><th>Herav cache</th><th>Ut</th><th>Sum</th><th>USD (antall)</th><th>Nytte</th></tr></thead>
+    <tbody>{"".join(rows)}</tbody></table></div>
+    <small>Cache er inkludert i inn. USD er leverandørens estimat, ikke fakturert beløp. Strek betyr at data mangler. Historikk krever minst tre komplette sammenligninger med eierens vurdering per modell, rolle, nivå og prosjekt.</small>
+    </details>"""

@@ -48,6 +48,7 @@ def analyze(job):
                 "claude",
                 "-p",
                 "--safe-mode",
+                *worker.models.flags(job, "claude"),
                 "--tools",
                 "",
                 "--strict-mcp-config",
@@ -74,15 +75,24 @@ def analyze(job):
         or not response["result"].strip()
     ):
         raise ValueError("Incomplete Claude response")
+    job["metrics"] = worker.models.claude_report(prompt, response)
     return response["result"].strip()[:5000]
 
 
 def cycle():
-    job = worker.rpc(op="claim", provider="claude", chat=signed_in(), api=False)
+    chat = signed_in()
+    job = worker.rpc(
+        op="claim",
+        provider="claude",
+        chat=chat,
+        api=False,
+        models=worker.models.catalog("claude", environment(), chat),
+    )
     if not job:
         return
     if job.get("provider") != "claude" or job["preference"] != "auto":
         raise ValueError("Unexpected routing")
+    start = time.monotonic()
     try:
         body, ok = analyze(job), True
     except (
@@ -106,6 +116,7 @@ def cycle():
         body=body,
         ok=ok,
         used="Claude",
+        metrics=worker.metrics(job, start),
     )
     print("job", job["id"], "finished", ok)
 
@@ -117,6 +128,6 @@ if __name__ == "__main__":
     while True:
         try:
             cycle()
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001
             print("worker retry", type(ex).__name__)
         time.sleep(20)

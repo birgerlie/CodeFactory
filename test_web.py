@@ -226,6 +226,80 @@ class WebTests(unittest.TestCase):
             with patch.dict(os.environ, CLAUDE_RUNNER_KEY="x" * 40):
                 self.assertEqual(send("x", op="claim").status_code, 403)
 
+    def test_model_comparison_isolates_replies(self):
+        from runner import worker
+        from test_models import CLAUDE, CODEX, PROJECT
+
+        oauth = Mock()
+        oauth.authorize_access_token = AsyncMock(return_value={})
+        oauth.get = AsyncMock(return_value=Mock(json=Mock(return_value={"id": 42})))
+        with (
+            patch.dict(os.environ, RUNNER_KEY="x" * 40, CLAUDE_RUNNER_KEY="y" * 40),
+            patch.object(self.web, "oauth", return_value=oauth),
+            patch.object(self.web, "creds", return_value={"client_id": "synthetic"}),
+        ):
+            self.assertEqual(self.client.get("/callback").status_code, 303)
+
+            def send(provider, **payload):
+                key = "x" if provider == "codex" else "y"
+                reply = self.client.post(
+                    "/runner",
+                    json={"provider": provider, **payload},
+                    headers={"Authorization": "Bearer " + key * 40},
+                )
+                self.assertEqual(reply.status_code, 200)
+                return reply.json()
+
+            for provider, catalog in [("claude", CLAUDE), ("codex", CODEX)]:
+                self.assertFalse(send(provider, op="claim", chat=True, models=catalog))
+            page = self.client.get("/").text
+            self.assertIn("model/compare/medium", page)
+            form = {
+                "csrf": re.search('name="csrf" value="([^"]+)', page)[1],
+                "kind": "codex",
+                "project": PROJECT,
+                "mode": "qa",
+                "focus": "synthetic",
+                "preference": "model/compare/medium",
+            }
+            self.assertEqual(
+                self.client.post(
+                    "/owner", data=form, headers={"Origin": self.web.URL}
+                ).status_code,
+                303,
+            )
+            prompts = []
+            for provider, catalog in [
+                ("claude", CLAUDE),
+                ("codex", CODEX),
+                ("claude", CLAUDE),
+            ]:
+                job = send(provider, op="claim", chat=True, models=catalog)
+                self.assertEqual(
+                    job["context"], {"project": PROJECT, "focus": "synthetic"}
+                )
+                prompts.append(worker.build_prompt(job))
+                version = worker.models.MODELS[job["model"]][1]
+                m = worker.models.report(
+                    prompts[-1],
+                    version,
+                    "reported",
+                    {"input_tokens": 100, "output_tokens": 20},
+                )
+                send(
+                    provider,
+                    op="finish",
+                    ticket=job["ticket"],
+                    id=job["id"],
+                    body="secret earlier answer",
+                    ok=True,
+                    used="Claude" if provider == "claude" else "ChatGPT",
+                    metrics=m,
+                )
+            self.assertEqual(len(set(prompts)), 1)
+            self.assertNotIn("secret earlier answer", prompts[-1])
+            self.assertIn("Identisk oppgavetekst", self.client.get("/").text)
+
     def test_pulse(self):
         from discovery import GAME, PROJECT, report
 

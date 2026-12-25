@@ -170,6 +170,19 @@ Velg repo, rolle, tema og leverandør på forsiden. I forumet kan du invitere sa
 
 Tabellen `codex_jobs` beholder navnet av hensyn til eksisterende data og pilotintegrasjoner. Kolonnen `provider` styrer fordeling og kvittering. Eldre rader, automatiske analyser og pilotvurderinger bruker fortsatt Codex. En køplass bytter aldri leverandør automatisk. Før tilbakeføring til eldre serverkode må Claude-køen være tom og Claude-kjøreren stoppet.
 
+### Modellvalg og forbruk
+
+Åpne **Modellvalg og forbruk** på forsiden. Velg repo, én rolle og modell. Valgene bygger på en godkjent liste og siste livstegn fra kjørerne. Modellkatalogen fornyes hvert kvarter. Tilgang kan fortsatt stoppe på kvote eller abonnementsvilkår. Eksisterende teamoppdrag og piloter følger sine tidligere valg.
+
+- **Etter oppgave og rolle** bruker høyt nivå ved blant annet migrering, samtidig skriving og tilgangskontroll. Enkle navneendringer får lavt nivå. Ellers avgjør rollen. Manuelt nivå har prioritet. Reglene er nøkkelordbaserte og står i [modellpolicyen](model_management.py).
+- **Rolleprofil** velger Opus for blant annet arkitektur og backend, Fable for produkt og design og Astra for blant annet QA. Dette er startverdier. Fast på Astra er et eget valg som kan bruke mer kvote. Max gir høyeste individuelle innsats. Automatisk delegering er deaktivert.
+- **Dobbeltvurdering** bruker rollemodellen og en annen leverandør. **Sammenlign alle tre** bruker samme nivå, rollekort og tekst uten tidligere svar. Oppgi hele oppgaven på inntil 500 tegn. Kjørerne sammenligner ingen kode på disk. Svar med samme gruppe-ID får en kontroll av teksten som ble sendt til CLI-ene. Leverandørenes egne systeminstruksjoner og tokenisering varierer.
+- Gi hvert svar en nyttevurdering fra 1 til 5. **Historikk** velger høyeste gjennomsnitt etter minst tre fullt vurderte grupper med identisk tekst innad i hver gruppe, samme prosjekt, rolle, nivå og modellversjoner. Ved likhet eller manglende data gjelder rolleprofilen.
+
+Input inkluderer både cachetreff og eventuell innskriving i cache. Output inkluderer eventuelle resonneringstokens. Disse delmengdene skal ikke legges til en gang til. Oversikten summerer oppdrag med rapportert forbruk, uten etterberegning av gamle oppdrag. Manglende data betyr ukjent. Claude rapporterer et USD-estimat. Det er ingen abonnementsfaktura. Codex oppgir ikke alltid modellversjonen i JSON. Da vises den eksplisitte CLI-versjonen med egen merking. Varigheten utelater ventetid i køen.
+
+Ved endring av [modellregisteret](runner/model_runtime.py) må begge kjørerne og nettappen få samme fil. Codex-tjenesten forventer en arkivrot med underkatalogen `runner/`. Claude bruker `./runner/deploy-claude.sh`. Behold produksjonsvolumene ved oppgradering.
+
 ### Claude
 
 Bruk et eget privat volum på `/claude`. Sett en separat tilfeldig nøkkel på minst 32 tegn som `CLAUDE_RUNNER_KEY` i nettappen og `RUNNER_KEY` på claude-runner. Den må være forskjellig fra Codex-nøkkelen. Send aldri disse nøklene til modellen. Kjør `./runner/deploy-claude.sh` fra en gjennomgått revisjon med Railway CLI koblet til riktig prosjekt. Skriptet laster bare opp Dockerfile, rollepakken og de to kjørerfilene.
