@@ -6,8 +6,8 @@ from html import escape as h
 import board
 import dispatch
 import factory as f
-from project_config import TEAMS
 import voice
+from project_config import TEAMS
 
 CHANNELS = {"Felles": "Felles", **{n: n.split("/")[1] for n in TEAMS}}
 KINDS = {
@@ -46,7 +46,13 @@ def respond(form):
         raise ValueError()
     if kind == "invite":
         project = channel if channel != "Felles" else form["project"]
-        if not dispatch.request(project, form["role"], topic, discussion=channel):
+        if not dispatch.request(
+            project,
+            form["role"],
+            topic,
+            discussion=channel,
+            provider=form.get("provider", "codex"),
+        ):
             raise ValueError("Oppdrag finnes")
         return
     if kind not in ("note", "proposal", "question", "standup", "decision"):
@@ -134,8 +140,10 @@ def render(token, selected=None, posted=None):
                     f'<button class="speak" {disabled}>Lytt</button>' if speaks else ""
                 )
                 name = (
-                    dispatch.MODES.get(actor.removeprefix("codex-"), actor)
-                    if actor.startswith("codex-")
+                    dispatch.MODES.get(actor.partition("-")[2], actor)
+                    + " · "
+                    + actor.partition("-")[0].title()
+                    if actor.startswith(("codex-", "claude-"))
                     else actor
                 )
                 html.append(
@@ -155,7 +163,8 @@ def render(token, selected=None, posted=None):
                 + project
                 + '<select name="role" aria-label="Rolle">'
                 + opts(dispatch.MODES)
-                + "</select><button>Inviter rolle</button></form><small>Én analyse med ChatGPT eller konfigurert betalt API. Krever tilkoblet kjører.</small></details>"
+                + '</select><select name="provider" aria-label="Velg leverandør"><option value="codex">Codex</option><option value="claude">Claude</option></select>'
+                + "<button>Inviter rolle</button></form><small>Én analyse hos valgt leverandør. Codex kan bruke betalt API som reserve. Krever tilkoblet kjører.</small></details>"
             )
         html.append("</section>")
     return "".join(html) + "</html>"

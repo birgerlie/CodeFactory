@@ -63,7 +63,7 @@ VOICES = dict(
 def speaker(actor):
     if actor in ("codex", "facilitator"):
         return "manager"
-    key = actor.removeprefix("codex-")
+    key = actor.removeprefix("codex-").removeprefix("claude-")
     return key if key in VOICES else None
 
 

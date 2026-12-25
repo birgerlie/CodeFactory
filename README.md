@@ -136,6 +136,7 @@ Spilltesten bruker Chrome lokalt. Sett GAME_URL for å teste en driftet instans.
 |---|---|---|
 | `codefactory` | Roten av repoet, følger `main` | Nettapp og MCP på port 8080. SQLite ligger på volumet `/data`. |
 | `codex-runner` | [runner/](runner/), festet til valgt commit | Kjører rolleoppdrag uten offentlig inngang. Eget volum på `/codex`. |
+| `claude-runner` | [Claude-adapter](runner/claude_worker.py) og samme rollepakke | Ingen offentlig inngang. Separat Claude-innlogging på `/claude`. |
 | `juleverksted` | [game/](game/), egen utrulling ved spillendringer | Node og WebSocket. Omstart avbryter aktive spillrom. |
 | Lokal pilotarbeider | [devworker.py](devworker.py), [viewspec.py](viewspec.py) og [rollepakken](runner/roles.json) | Egen installasjon på Mac. Oppdater de tre filene samlet og behold privat konfigurasjon. |
 
@@ -163,7 +164,19 @@ Nytt tjenestekort legges i services med én fil per id, økt revision ved endrin
 
 `project_config.py` definerer mandat og omfang. `teams.py` samler prosjektstatus og ruter GitHub-hendelser. Hold listen lik GitHub-installasjonen. Porteføljen, spørringene, CI-webhookene og team-oppslagene er avgrenset til de fem oppførte repoene. Hent `team(project="birgerlie/CNE")` fra MCP og bruk `inbox` med samme prosjektnavn. Ukjent eller ufullstendig CI krever ny kontroll. GitHub-appen trenger lesetilgang til Checks, Commit statuses og Actions for CI. Aktiver Check run, Status og Workflow run. Den henter statuser ved innlogging. Velg Oppdater fra GitHub ved ny head, omkjøringer eller manglende hendelser. En feilet sjekk lager et deduplisert undersøkelsesspørsmål, ikke en automatisk kodeendring. Status på hovedgrenen omfatter også deploysignaler. Rapportene er ikke en godkjenning for merge.
 
-## Codex på Railway
+## Codex og Claude på Railway
+
+Velg repo, rolle, tema og leverandør på forsiden. I forumet kan du invitere samme rolle fra hver leverandør. Hver bestilling går til én leverandør. Samme repo og rolle kan ha ett aktivt oppdrag per leverandør. Svar viser hvem som utførte oppdraget. Sjekk både tilgang, ferdigstatus og selve svaret.
+
+Tabellen `codex_jobs` beholder navnet av hensyn til eksisterende data og pilotintegrasjoner. Kolonnen `provider` styrer fordeling og kvittering. Eldre rader, automatiske analyser og pilotvurderinger bruker fortsatt Codex. En køplass bytter aldri leverandør automatisk. Før tilbakeføring til eldre serverkode må Claude-køen være tom og Claude-kjøreren stoppet.
+
+### Claude
+
+Bruk et eget privat volum på `/claude`. Sett en separat tilfeldig nøkkel på minst 32 tegn som `CLAUDE_RUNNER_KEY` i nettappen og `RUNNER_KEY` på claude-runner. Den må være forskjellig fra Codex-nøkkelen. Send aldri disse nøklene til modellen. Kjør `./runner/deploy-claude.sh` fra en gjennomgått revisjon med Railway CLI koblet til riktig prosjekt. Skriptet laster bare opp Dockerfile, rollepakken og de to kjørerfilene.
+
+Logg inn via `railway ssh -s claude-runner -- claude auth login --claudeai`. Bruk Claude-abonnementet og fullfør bekreftelsen i egen terminal. Logg ut med `railway ssh -s claude-runner -- claude auth logout`. Claude kjører i en midlertidig mappe uten verktøy, MCP eller lagret samtale. Oppdrag kan inneholde privat prosjektkontekst. Velg bare leverandører som kan behandle prosjektets data.
+
+### Codex
 
 Tjenesten codex-runner har separat volum på /codex, egen versjonsfestet kilde under runner/ og ingen offentlig nettverksinngang. Hold RUNNER_KEY lik på web og runner. Bruk bare private, betrodde repoer. Kjør `python build_roles.py` ved endrede rolle- eller metodekort, test pakken og velg ny revidert commit eksplisitt for kjøreren.
 

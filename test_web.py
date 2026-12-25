@@ -188,6 +188,44 @@ class WebTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual(f.inbox("birgerlie/CNE")[0]["actor"], "codex-qa")
 
+    def test_provider_credentials_bind_claim_and_finish(self):
+        import dispatch
+
+        with patch.dict(os.environ, RUNNER_KEY="x" * 40, CLAUDE_RUNNER_KEY="z" * 40):
+
+            def send(key, **data):
+                return self.client.post(
+                    "/runner",
+                    json=data,
+                    headers={"Authorization": "Bearer " + key * 40},
+                )
+
+            dispatch.request("birgerlie/CNE", "qa", provider="claude")
+            self.assertEqual(
+                send("x", op="claim", provider="claude", chat=True).status_code, 403
+            )
+            self.assertEqual(
+                send("z", op="claim", provider="codex", chat=True).status_code, 403
+            )
+            self.assertEqual(send("x", op="claim", chat=True).json(), {})
+            job = send("z", op="claim", provider="claude", chat=True).json()
+            payload = {
+                "op": "finish",
+                "ticket": job["ticket"],
+                "id": job["id"],
+                "ok": True,
+                "body": "test",
+            }
+            self.assertEqual(send("x", **payload, used="ChatGPT").status_code, 400)
+            self.assertEqual(
+                send("z", **payload, provider="claude", used="Claude").status_code, 200
+            )
+            self.assertEqual(
+                send("z", **payload, provider="claude", used="Claude").status_code, 400
+            )
+            with patch.dict(os.environ, CLAUDE_RUNNER_KEY="x" * 40):
+                self.assertEqual(send("x", op="claim").status_code, 403)
+
     def test_pulse(self):
         from discovery import GAME, PROJECT, report
 

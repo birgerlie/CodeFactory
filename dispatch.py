@@ -10,6 +10,18 @@ import factory as f
 import teams
 
 MODES = build_roles.role_labels()
+# Stable IDs preserve the original Codex capability row and historical jobs.
+PROVIDERS = {"codex": (1, "RUNNER_KEY"), "claude": (2, "CLAUDE_RUNNER_KEY")}
+
+
+def authenticated_provider(header):
+    matches = [
+        name
+        for name, (_, variable) in PROVIDERS.items()
+        if len(key := os.getenv(variable, "")) >= 32
+        and secrets.compare_digest(header.encode(), ("Bearer " + key).encode())
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def init(db):
@@ -26,15 +38,17 @@ def init(db):
         id INTEGER PRIMARY KEY, project TEXT NOT NULL, mode TEXT NOT NULL,
         created TEXT DEFAULT CURRENT_TIMESTAMP, started TEXT, ticket TEXT, focus TEXT,
         state TEXT DEFAULT 'venter', result TEXT)""")
+    # Serialize additive migrations across the two polling workers.
+    db.execute("INSERT OR IGNORE INTO switches VALUES ('auto',0)")
     columns = {row[1] for row in db.execute("PRAGMA table_info(codex_jobs)")}
     for key, definition in [
         ("preference", "TEXT DEFAULT 'auto'"),
         ("used", "TEXT"),
         ("discussion", "TEXT"),
+        ("provider", "TEXT NOT NULL DEFAULT 'codex'"),
     ]:
         if key not in columns:
             db.execute(f"ALTER TABLE codex_jobs ADD COLUMN {key} {definition}")
-    db.execute("INSERT OR IGNORE INTO switches VALUES ('auto',0)")
     db.execute(
         "CREATE TABLE IF NOT EXISTS capabilities (id INTEGER PRIMARY KEY,chat INTEGER,api INTEGER,seen TEXT)"
     )
@@ -73,17 +87,24 @@ def automatic(project, role, event, focus):
             )
 
 
-def request(project, mode, focus="", preference="auto", discussion=None):
+def request(
+    project, mode, focus="", preference="auto", discussion=None, provider="codex"
+):
+    # The existing owner form sends one route through its preference field.
+    if preference == "claude":
+        provider, preference = "claude", "auto"
+    if provider not in PROVIDERS or (provider != "codex" and preference == "api"):
+        raise ValueError("Ugyldig leverandør")
     if preference not in ("auto", "api"):
         raise ValueError("Ugyldig tilgang")
     if mode == "discovery" and project in teams.TEAMS:
         return sum(
-            request(project, k, focus, preference, discussion)
+            request(project, k, focus, preference, discussion, provider)
             for k in ["feedback", "research", "pilot"]
         )
     if mode == "team" and project in teams.TEAMS:
         return sum(
-            request(project, k, focus, preference, discussion)
+            request(project, k, focus, preference, discussion, provider)
             for k in dict.fromkeys(teams.TEAMS[project]["roles"] + ["manager"])
         )
     if project not in teams.TEAMS or mode not in MODES:
@@ -91,45 +112,68 @@ def request(project, mode, focus="", preference="auto", discussion=None):
     with f.database() as db:
         init(db)
         return db.execute(
-            """INSERT INTO codex_jobs(project,mode,focus,preference,discussion)
-         SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND state IN ('venter','kjører'))""",
-            (project, mode, focus[:500], preference, discussion, project, mode),
+            """INSERT INTO codex_jobs(project,mode,focus,preference,discussion,provider)
+         SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND provider=? AND state IN ('venter','kjører'))""",
+            (
+                project,
+                mode,
+                focus[:500],
+                preference,
+                discussion,
+                provider,
+                project,
+                mode,
+                provider,
+            ),
         ).rowcount
 
 
-def claim(chat=True, api=False):
+def claim(chat=True, api=False, provider="codex"):
+    if provider not in PROVIDERS or (provider != "codex" and api):
+        raise ValueError("Ugyldig leverandør")
     with f.database() as db:
         init(db)
         db.execute(
-            "INSERT OR REPLACE INTO capabilities VALUES(1,?,?,CURRENT_TIMESTAMP)",
-            (int(chat), int(api)),
+            "INSERT OR REPLACE INTO capabilities VALUES(?,?,?,CURRENT_TIMESTAMP)",
+            (PROVIDERS[provider][0], int(chat), int(api)),
         )
-        if not (chat or api):
-            db.execute("DELETE FROM runner")
-            return {}
-        db.execute("INSERT OR REPLACE INTO runner VALUES(1,CURRENT_TIMESTAMP)")
-        import requestflow
+        # Existing automatic pilot reviews are explicitly tied to Codex.
+        if provider == "codex":
+            if not (chat or api):
+                db.execute("DELETE FROM runner")
+                return {}
+            db.execute("INSERT OR REPLACE INTO runner VALUES(1,CURRENT_TIMESTAMP)")
+            import requestflow
 
-        requestflow.tick(db)
+            requestflow.tick(db)
+        elif not chat:
+            return {}
         row = db.execute(
             """UPDATE codex_jobs SET state='kjører',started=CURRENT_TIMESTAMP,ticket=?
-        WHERE id=(SELECT min(id) FROM codex_jobs WHERE state='venter' AND (preference='auto' OR ?=1))
-        RETURNING id,project,mode,ticket,focus,preference,discussion""",
-            (secrets.token_urlsafe(32), int(api)),
+        WHERE id=(SELECT min(id) FROM codex_jobs WHERE state='venter' AND provider=? AND (preference='auto' OR ?=1))
+        RETURNING id,project,mode,ticket,focus,preference,discussion,provider""",
+            (secrets.token_urlsafe(32), provider, int(api)),
         ).fetchone()
         return dict(row) if row else {}
 
 
-def finish(job, ticket, body, ok, used="ukjent"):
-    if used not in ("ChatGPT", "API", "API-reserve", "ingen", "ukjent"):
+def finish(job, ticket, body, ok, used="ukjent", provider="codex"):
+    if provider not in PROVIDERS:
+        raise ValueError("invalid provider")
+    allowed = (
+        {"Claude"}
+        if provider == "claude"
+        else {"ChatGPT", "API", "API-reserve", "ingen", "ukjent"}
+    )
+    if used not in allowed:
         raise ValueError("invalid")
     f.check(body, ticket)
     with f.database() as db:
         init(db)
         row = db.execute(
             """UPDATE codex_jobs SET result=?,state=?,ticket=NULL,used=?
-        WHERE id=? AND ticket=? AND state='kjører' RETURNING project,mode,discussion,focus""",
-            (body, "ferdig" if ok else "feilet", used, job, ticket),
+        WHERE id=? AND ticket=? AND provider=? AND state='kjører' RETURNING project,mode,discussion,focus""",
+            (body, "ferdig" if ok else "feilet", used, job, ticket, provider),
         ).fetchone()
         import requestflow
 
@@ -142,8 +186,8 @@ def finish(job, ticket, body, ok, used="ukjent"):
         f.record(
             db,
             row["discussion"] or row["project"],
-            row["focus"] if row["discussion"] else "codex/" + str(job),
-            "codex-" + row["mode"],
+            row["focus"] if row["discussion"] else provider + "/" + str(job),
+            provider + "-" + row["mode"],
             "birger",
             "standup" if ok and row["mode"] == "manager" else "note",
             body,
@@ -153,15 +197,14 @@ def finish(job, ticket, body, ok, used="ukjent"):
 def panel(csrf):
     with f.database() as db:
         init(db)
-        active = db.execute(
-            "SELECT 1 FROM runner WHERE seen>=datetime('now','-2 minutes')"
-        ).fetchone()
-        caps = db.execute(
-            "SELECT * FROM capabilities WHERE seen>=datetime('now','-2 minutes')"
-        ).fetchone()
-        db.execute(
-            "SELECT 1 FROM runner_status WHERE seen>=datetime('now','-2 minutes')"
-        ).fetchone()
+        recent = {
+            row["id"]: row
+            for row in db.execute(
+                "SELECT * FROM capabilities WHERE seen>=datetime('now','-2 minutes')"
+            )
+        }
+        caps = recent.get(PROVIDERS["codex"][0])
+        claude = recent.get(PROVIDERS["claude"][0])
         auto = not db.execute(
             "SELECT 1 FROM switches WHERE key='auto' AND enabled=0"
         ).fetchone()
@@ -183,7 +226,15 @@ def panel(csrf):
         if caps
         else "API-status ukjent"
     )
-    disabled = "" if active else "disabled"
+    claude_ready = bool(claude and claude["chat"])
+    claude_status = (
+        "Tilkoblet"
+        if claude_ready
+        else ("Ikke innlogget" if claude else "Venter på forbindelse")
+    )
+    disabled = "" if chat or api or claude_ready else "disabled"
+    codex_disabled = "" if chat or api else "disabled"
+    claude_disabled = "" if claude_ready else "disabled"
     api_disabled = "" if api else "disabled"
 
     def options(mapping):
@@ -191,7 +242,7 @@ def panel(csrf):
             f'<option value="{h(k)}">{h(v)}</option>' for k, v in mapping.items()
         )
 
-    html = f"""<section><b>Codex</b> · {status}
+    html = f"""<section><b>Codex</b> · {status}<br><b>Claude</b> · {claude_status}
     <p>Velg et repo og få en vurdering basert på siste GitHub-oversikt. Oppdraget endrer ingen filer.</p>
     <style>select,button,input,textarea{{font:inherit;border-radius:7px;padding:9px;border:1px solid #adc7bf;max-width:100%;margin:3px}}button{{background:#09594d;color:white;cursor:pointer}}textarea{{width:90%}}</style>
     <form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}">
@@ -199,20 +250,18 @@ def panel(csrf):
     <select name="project" aria-label="Velg repo">{options({k: k.split("/")[-1] for k in teams.TEAMS})}</select>
     <select name="mode" aria-label="Velg oppdrag"><option value="team">Hele repoteamet</option><option value="discovery">Brukerinnsikt · 3 roller</option>{options(MODES)}</select>
     <input name="focus" maxlength="500" placeholder="Hva bør vi undersøke?" aria-label="Tema">
-    <select name="preference" aria-label="Tilgang"><option value="auto">ChatGPT først · API som reserve</option><option value="api" {api_disabled}>Betalt API direkte</option></select>
-    <button {disabled}>Kjør Codex</button><small> Uten aktiv ChatGPT-innlogging bruker vi betalt API hvis nøkkel finnes. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
+    <select name="preference" aria-label="Tilgang"><option value="auto" {codex_disabled}>Codex · ChatGPT først</option><option value="api" {api_disabled}>Codex · Betalt API direkte</option><option value="claude" {claude_disabled}>Claude · abonnement</option></select>
+    <button {disabled}>Kjør oppdrag</button><small> Kun Codex bruker betalt API som reserve ved manglende innlogging og konfigurert nøkkel. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk Codex-analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
     for j in jobs:
-        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small>{h(j["created"])} UTC</small><p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
+        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {h(j["provider"].title())} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small>{h(j["created"])} UTC</small><p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
     return html + "</section>"
 
 
 async def runner(r):
     from starlette.responses import JSONResponse
 
-    key = os.environ.get("RUNNER_KEY", "")
-    if len(key) < 32 or not secrets.compare_digest(
-        r.headers.get("authorization", "").encode(), ("Bearer " + key).encode()
-    ):
+    provider = authenticated_provider(r.headers.get("authorization", ""))
+    if not provider:
         return JSONResponse({}, 403)
     raw = bytearray()
     async for part in r.stream():
@@ -223,16 +272,23 @@ async def runner(r):
 
     try:
         data = json.loads(raw)
-        if data["op"] == "offline":
+        if not isinstance(data, dict) or data.get("provider", "codex") != provider:
+            return JSONResponse({}, 403)
+        if data["op"] == "offline" and provider == "codex":
             with f.database() as db:
                 init(db)
                 db.execute("DELETE FROM runner")
+                db.execute("DELETE FROM capabilities WHERE id=1")
                 db.execute(
                     "INSERT OR REPLACE INTO runner_status VALUES (1,CURRENT_TIMESTAMP)"
                 )
             return JSONResponse({})
         if data["op"] == "claim":
-            job = claim(data.get("chat", True) is True, data.get("api") is True)
+            job = claim(
+                data.get("chat", provider == "codex") is True,
+                data.get("api") is True,
+                provider,
+            )
             if job:
                 import requestflow
 
@@ -280,7 +336,7 @@ async def runner(r):
                     team["handoffs"] = [
                         list(x)
                         for x in db.execute(
-                            "SELECT actor,created,substr(body,1,900) FROM events WHERE project=? AND (actor LIKE 'codex%' OR actor='birger') ORDER BY id DESC LIMIT 5",
+                            "SELECT actor,created,substr(body,1,900) FROM events WHERE project=? AND (actor LIKE 'codex%' OR actor LIKE 'claude%' OR actor='birger') ORDER BY id DESC LIMIT 5",
                             (project,),
                         )
                     ]
@@ -321,6 +377,7 @@ async def runner(r):
                 data["body"],
                 data["ok"] is True,
                 data.get("used", "ukjent"),
+                provider,
             )
             return JSONResponse({"received": True})
     except (KeyError, ValueError, TypeError):

@@ -68,11 +68,11 @@ def auth_error(stderr):
     )
 
 
-def analyze(job, api=False):
+def build_prompt(job):
     if job["project"] not in PROJECTS or job["mode"] not in ROLES:
         raise ValueError()
     context = json.dumps(job["context"], ensure_ascii=False)[:24000]
-    prompt = (
+    return (
         """Du arbeider i Code Factory. Svar kort på norsk, høyst 200 ord.
 Din jobb er en avgrenset analyse av vedlagte strukturerte data. Du har ingen verktøy.
 Ikke kjør kommandoer. Ikke påstå at du har lest kode eller logg, testet eller endret noe.
@@ -90,6 +90,10 @@ Bruk denne fagrollen innenfor grensene over:
         + "\nObservasjoner:\n"
         + context
     )
+
+
+def analyze(job, api=False):
+    prompt = build_prompt(job)
     with tempfile.TemporaryDirectory() as d:
         answer = Path(d) / "result"
         flags = [

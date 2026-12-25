@@ -139,3 +139,83 @@ class TestDispatch(unittest.TestCase):
             }
         )
         self.assertIn("Fulgt opp", forum.render("token"))
+
+    def test_provider_queue_migration_and_isolation(self):
+        project = "birgerlie/CNE"
+        with factory.database() as db:
+            db.execute("""CREATE TABLE codex_jobs(
+                id INTEGER PRIMARY KEY, project TEXT,mode TEXT, focus TEXT,
+                state TEXT DEFAULT 'venter',created TEXT DEFAULT CURRENT_TIMESTAMP,
+                started TEXT,ticket TEXT,result TEXT)""")
+            db.execute(
+                "INSERT INTO codex_jobs(project,mode) VALUES(?,'qa')", (project,)
+            )
+        self.assertFalse(dispatch.claim(provider="claude"))
+        self.assertFalse(dispatch.request(project, "qa"))
+        self.assertTrue(dispatch.request(project, "qa", preference="claude"))
+        self.assertFalse(dispatch.request(project, "qa", provider="claude"))
+        self.assertFalse(dispatch.claim(False, False, "claude"))
+        job = dispatch.claim(provider="claude")
+        self.assertEqual(job["provider"], "claude")
+        self.assertFalse(dispatch.claim(provider="claude"))
+        self.assertEqual(dispatch.claim()["id"], 1)
+        with self.assertRaises(ValueError):
+            dispatch.finish(job["id"], job["ticket"], "wrong", True, "ChatGPT")
+        dispatch.finish(job["id"], job["ticket"], "right", True, "Claude", "claude")
+        self.assertEqual(factory.inbox(project)[0]["actor"], "claude-qa")
+        self.assertIn("ferdig · Claude", dispatch.panel("token"))
+        with self.assertRaises(ValueError):
+            dispatch.request(project, "qa", provider="unknown")
+        with self.assertRaises(ValueError):
+            dispatch.request(project, "qa", provider="claude", preference="api")
+
+    def test_claude_forum_and_heartbeat(self):
+        import forum
+        import voice
+
+        project = "birgerlie/CNE"
+        dispatch.claim()
+        dispatch.claim(False, False, "claude")
+        self.assertIn("ChatGPT tilkoblet", dispatch.panel("t"))
+        forum.respond(
+            {
+                "channel": project,
+                "topic": "test",
+                "role": "qa",
+                "action": "invite",
+                "provider": "claude",
+            }
+        )
+        self.assertFalse(dispatch.claim())
+        job = dispatch.claim(provider="claude")
+        dispatch.finish(job["id"], job["ticket"], "example", True, "Claude", "claude")
+        self.assertEqual(forum.forum(project, "test")[0]["actor"], "claude-qa")
+        self.assertEqual(voice.speaker("claude-qa"), "qa")
+        self.assertIn("· Claude", forum.render("t"))
+
+    def test_claude_process_isolation(self):
+        import os
+
+        from runner import claude_worker as claude
+
+        job = {
+            "project": "birgerlie/CNE",
+            "mode": "qa",
+            "context": {"item": "synthetic"},
+        }
+        with (
+            patch.dict(os.environ, RUNNER_KEY="test", ANTHROPIC_API_KEY="test"),
+            patch.object(claude.subprocess, "run") as run,
+        ):
+            run.return_value.stdout = b'{"type":"result","subtype":"success","is_error":false,"result":"example"}'
+            self.assertEqual(claude.analyze(job), "example")
+            cmd = run.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+            self.assertIn("--safe-mode", cmd)
+            self.assertNotIn("RUNNER_KEY", run.call_args.kwargs["env"])
+            self.assertNotIn("ANTHROPIC_API_KEY", run.call_args.kwargs["env"])
+            run.return_value.stdout = (
+                b'{"type":"result","is_error":true,"result":"denied"}'
+            )
+            with self.assertRaises(ValueError):
+                claude.analyze(job)
