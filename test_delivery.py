@@ -84,6 +84,47 @@ class TestDelivery(unittest.TestCase):
             d.detail("c", self.item, "1")
         self.assertTrue(any(x["relation"] == "rulesOn" for x in f.graph(d.PROJECT)))
 
+    def test_reviewed_replacement_is_a_fresh_trial(self):
+        original = self.arm()
+        with f.database() as db:
+            previous = flow.get(db, 1)
+            replacement = flow.submit(
+                db,
+                d.PROJECT,
+                d.FEATURE,
+                "Ny vurdering",
+                "second",
+                *d.identity(),
+                local=True,
+            )
+            flow.build(db, flow.get(db, replacement))
+            task = flow.get(db, replacement)["task"]
+        os.environ["RAILWAY_GIT_COMMIT_SHA"] = "a" * 40
+        with patch.object(
+            d, "RELEASE", dict(feature=d.FEATURE, request_id=replacement, task=task)
+        ):
+            with self.assertRaises(ValueError):
+                self.arm()
+            with f.database() as db:
+                flow.pilotgate.pause(db, previous["id"])
+                flow.move(db, previous, "paused", "Erstattet etter ny vurdering")
+            fresh = self.arm()
+            self.assertNotEqual(fresh, original)
+            self.assertEqual(self.arm(), fresh)
+            with self.assertRaises(ValueError):
+                d.detail("csrf", self.item, str(original), True)
+            self.assertIn(f"attempt={fresh}", d.panel("csrf"))
+            d.detail("csrf", self.item, str(fresh))
+            with f.database() as db:
+                self.assertEqual(flow.pilotgate.status(db, 1), "paused")
+                self.assertFalse(d.active(db)["used"])
+                self.assertIsNone(d.active(db)["answer"])
+            d.action(
+                {"kind": "rating", "attempt": str(fresh), "outcome": "same"}, str(fresh)
+            )
+            self.assertFalse(d.panel("csrf"))
+            self.assertIsNone(self.arm())
+
     def test_user_feedback(self):
         self.arm()
         vote = {"kind": "rating", "attempt": "1", "outcome": "better"}

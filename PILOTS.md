@@ -54,3 +54,12 @@ launchctl print gui/$(id -u)/no.codefactory.pilot
 # Stopp lokal agent
 launchctl bootout gui/$(id -u)/no.codefactory.pilot
 ```
+
+## Beslutningslisten · ny vurdering 25. desember 2026
+
+Sak 3 og `task:178` erstatter forsøk 1 på ny kode. Den tidligere visningen hadde ingen registrert åpning eller vurdering. Det finnes derfor ingen førmåling av nytten. På direkte bestilling fra eieren gjennomførte Codex en egenkontroll og anbefalte ny, avgrenset utprøving. Ingen nye uavhengige rolleavstemninger er registrert.
+
+- **Oppgave** · Finn en kjent, åpen eieravklaring eller innvending fra forsiden og åpne riktig sak med ett klikk. Personlige forespørsler om PR-gjennomgang er fortsatt utenfor. Innvending 68 beholdes åpen.
+- **Måling** · Én eier og maksimalt ett svar i første fase. Registrer åpning og svar separat. Spør «Var det enklere å finne saken fra forsiden?». Første klikk og behov for hjelp må observeres separat. Ingen svar gir ukjent effekt.
+- **Stopp** · Uendret eller verre stanser forsøket. Ved manglende svar stenger første fase etter sju dager. Stans manuelt i Produktstyret ved feil sak, manglende tilgangskontroll eller utilsiktet registrering av bruk.
+- **Avgrensning** · Et positivt svar gjelder bare innsender. En eventuell gruppefase kan ikke fullføres med én eierkonto. Ingen simulerte svar eller bred utrulling.
