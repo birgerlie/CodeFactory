@@ -223,3 +223,50 @@ def summarize(rows):
         table,
         key=lambda r: (suites.EFFORTS.index(r["level"]), -r["score"], r["tokens"]),
     )
+
+
+def matched_trials(db, case):
+    """Yield only fully comparable trials. Neither answers nor task text are read."""
+    suite = next(s for s in suites.SUITES.values() if case in s.CASES)
+    expected = len(MODELS) * len(suites.EFFORTS) * suite.REPEATS
+    batches = db.execute(
+        """SELECT series FROM codex_jobs
+        WHERE project=? AND exercise=? AND series GLOB ?
+        GROUP BY series HAVING count(*)=? AND count(DISTINCT effort)=?
+        ORDER BY max(id) DESC LIMIT 12""",
+        (PROJECT, case, suite.VERSION + "-*", expected, len(suites.EFFORTS)),
+    )
+    accepted = 0
+    for (series,) in batches:
+        if series.rsplit("-", 1)[0] != suite.VERSION:
+            continue
+        rows = []
+        for row in db.execute(
+            """SELECT series,exercise,trial,mode,model,provider,effort,fast,
+            state,metrics,verdict,started,created FROM codex_jobs
+            WHERE project=? AND series=? AND exercise=? ORDER BY id""",
+            (PROJECT, series, case),
+        ):
+            item = dict(row)
+            for key in ("metrics", "verdict"):
+                item[key] = json.loads(item[key] or "{}")
+            rows.append(item)
+        if any(
+            r["fast"] != 0
+            or r["mode"] != suite.CASES[case][1]
+            or r["model"] not in MODELS
+            or r["provider"] != MODELS[r["model"]][0]
+            or r["effort"] not in suites.EFFORTS
+            or type(r["verdict"].get("score")) not in (int, float)
+            or not 0 <= r["verdict"]["score"] <= 100
+            or r["metrics"].get("elapsed_ms", 0) <= 0
+            or model_costs.for_job(r) is None
+            for r in rows
+        ):
+            continue
+        if len(summarize(rows)) != len(MODELS) * len(suites.EFFORTS):
+            continue
+        yield rows
+        accepted += 1
+        if accepted == 3:
+            return

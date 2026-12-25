@@ -226,6 +226,73 @@ class WebTests(unittest.TestCase):
             with patch.dict(os.environ, CLAUDE_RUNNER_KEY="x" * 40):
                 self.assertEqual(send("x", op="claim").status_code, 403)
 
+    def test_owner_previews_then_submits_automatic_choice(self):
+        import dispatch
+        import model_selection
+        from test_model_selection import seed
+        from test_models import CLAUDE, CODEX, PROJECT
+
+        oauth = Mock()
+        oauth.authorize_access_token = AsyncMock(return_value={})
+        oauth.get = AsyncMock(return_value=Mock(json=Mock(return_value={"id": 42})))
+        with (
+            patch.dict(os.environ, RUNNER_KEY="x" * 40, CLAUDE_RUNNER_KEY="y" * 40),
+            patch.object(self.web, "oauth", return_value=oauth),
+            patch.object(self.web, "creds", return_value={"client_id": "synthetic"}),
+        ):
+            headers = {"Origin": self.web.URL}
+            self.assertEqual(
+                self.client.post(
+                    "/owner", data={"kind": "codex", "preview": "1"}, headers=headers
+                ).status_code,
+                403,
+            )
+            self.assertEqual(self.client.get("/callback").status_code, 303)
+            dispatch.claim(provider="claude", catalog=CLAUDE)
+            dispatch.claim(catalog=CODEX)
+            with f.database() as db:
+                seed(db)
+            page = self.client.get("/").text
+            self.assertEqual(page.count('value="model/auto/auto"'), 2)
+            self.assertIn("Forhåndsvis automatisk valg", page)
+            form = {
+                "csrf": re.search('name="csrf" value="([^"]+)', page)[1],
+                "kind": "codex",
+                "mode": "backend",
+                "project": PROJECT,
+                "focus": "Refaktorer regler <tag>",
+                "preference": model_selection.ROUTE,
+            }
+            preview = form | {"preview": "1"}
+            self.assertEqual(
+                self.client.post(
+                    "/owner", data=preview | {"csrf": ""}, headers=headers
+                ).status_code,
+                403,
+            )
+            out = self.client.post("/owner", data=preview, headers=headers)
+            self.assertEqual(out.status_code, 200)
+            self.assertIn("Astra · low", out.text)
+            self.assertNotIn("<tag>", out.text)
+            with f.database() as db:
+                self.assertFalse(
+                    db.execute(
+                        "SELECT 1 FROM codex_jobs WHERE series IS NULL"
+                    ).fetchone()
+                )
+            # An offline runner between preview and submission cannot receive the job.
+            dispatch.claim(chat=False, provider="codex")
+            self.assertEqual(
+                self.client.post("/owner", data=form, headers=headers).status_code, 303
+            )
+            job = dispatch.claim(provider="claude", catalog=CLAUDE)
+            self.assertEqual(job["provider"], "claude")
+            self.assertTrue(job["model"])
+            self.assertNotIn("reason", job)
+            dispatch.claim(chat=False, provider="claude")
+            unavailable = self.client.post("/owner", data=form, headers=headers)
+            self.assertIn("Modell utilgjengelig", unavailable.text)
+
     def test_model_comparison_isolates_replies(self):
         from runner import worker
         from test_models import CLAUDE, CODEX, PROJECT

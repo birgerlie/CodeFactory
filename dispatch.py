@@ -9,6 +9,7 @@ import board
 import build_roles
 import factory as f
 import model_management as models
+import model_selection as selection
 import teams
 from benchmarks import library as benchmarks
 from benchmarks import view as benchmark_view
@@ -95,6 +96,37 @@ def automatic(project, role, event, focus):
             )
 
 
+def roles_for(project, mode):
+    if project not in teams.TEAMS:
+        raise ValueError("Ukjent prosjekt")
+    if mode == "team":
+        return list(dict.fromkeys([*teams.TEAMS[project]["roles"], "manager"]))
+    if mode == "discovery":
+        return ["feedback", "research", "pilot"]
+    if mode not in MODES:
+        raise ValueError("Ukjent rolle")
+    return [mode]
+
+
+def preview(project, mode, focus):
+    if len(focus) > 500:
+        raise ValueError("For lang oppgave")
+    roles = roles_for(project, mode)
+    with f.database() as db:
+        catalog = models.available(db)
+        cards = [
+            models.preview(models.automatic_choice(db, role, focus, catalog))
+            for role in roles
+        ]
+    return (
+        """<style>body{max-width:940px;margin:4vh auto}h1{font-size:clamp(30px,5vw,48px)}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:15px}td,th{padding:7px;border-bottom:1px solid #bdd3cd;text-align:right}th:first-child{text-align:left}tbody tr:first-child{background:#d9f0e5}caption{text-align:left;font-weight:bold}</style>
+    <p>Kun forhåndsvisning. Ingen oppdrag er startet. Valget beregnes på nytt ved innsending.</p>"""
+        + "".join(cards)
+        + models.POLICY
+        + '<a href="/#models">Tilbake til modellvalg</a>'
+    )
+
+
 def request(
     project, mode, focus="", preference="auto", discussion=None, provider="codex"
 ):
@@ -105,11 +137,14 @@ def request(
             init(db)
             return benchmarks.schedule(db, project, preference, models.available(db))
     if preference.startswith(("model/", "rate/")):
-        if project not in teams.TEAMS or mode not in MODES or discussion:
+        if discussion or (mode not in MODES and preference != selection.ROUTE):
             raise ValueError("Velg en enkeltrolle")
+        roles = roles_for(project, mode)
         with f.database() as db:
             init(db)
-            return models.submit(db, project, mode, focus, preference)
+            return sum(
+                models.submit(db, project, role, focus, preference) for role in roles
+            )
     # The existing owner form sends one route through its preference field.
     if preference == "claude":
         provider, preference = "claude", "auto"
@@ -117,18 +152,11 @@ def request(
         raise ValueError("Ugyldig leverandør")
     if preference not in ("auto", "api"):
         raise ValueError("Ugyldig tilgang")
-    if mode == "discovery" and project in teams.TEAMS:
+    roles = roles_for(project, mode)
+    if mode not in MODES:
         return sum(
-            request(project, k, focus, preference, discussion, provider)
-            for k in ["feedback", "research", "pilot"]
+            request(project, k, focus, preference, discussion, provider) for k in roles
         )
-    if mode == "team" and project in teams.TEAMS:
-        return sum(
-            request(project, k, focus, preference, discussion, provider)
-            for k in dict.fromkeys(teams.TEAMS[project]["roles"] + ["manager"])
-        )
-    if project not in teams.TEAMS or mode not in MODES:
-        raise ValueError("Ukjent oppdrag")
     with f.database() as db:
         init(db)
         return db.execute(
@@ -277,7 +305,8 @@ def panel(csrf):
         comparisons = {
             j["batch"]: models.comparison(db, j["batch"]) for j in jobs if j["batch"]
         }
-        trials = benchmark_view.panel(db, csrf, models.available(db))
+        catalog = models.available(db)
+        trials = benchmark_view.panel(db, csrf, catalog)
         management = models.panel(
             db,
             csrf,
@@ -329,8 +358,8 @@ def panel(csrf):
     <select name="project" aria-label="Velg repo">{options({k: k.split("/")[-1] for k in teams.TEAMS})}</select>
     <select name="mode" aria-label="Velg oppdrag"><option value="team">Hele repoteamet</option><option value="discovery">Brukerinnsikt · 3 roller</option>{options(MODES)}</select>
     <input name="focus" maxlength="500" placeholder="Hva bør vi undersøke?" aria-label="Tema">
-    <select name="preference" aria-label="Tilgang"><option value="auto" {codex_disabled}>Codex · ChatGPT først</option><option value="api" {api_disabled}>Codex · Betalt API direkte</option><option value="claude" {claude_disabled}>Claude · abonnement</option></select>
-    <button {disabled}>Kjør oppdrag</button><small> Kun Codex bruker betalt API som reserve ved manglende innlogging og konfigurert nøkkel. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk Codex-analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
+    <select name="preference" aria-label="Tilgang">{models.automatic_option(catalog)}<option value="auto" {codex_disabled}>Codex · ChatGPT først</option><option value="api" {api_disabled}>Codex · Betalt API direkte</option><option value="claude" {claude_disabled}>Claude · abonnement</option></select>
+    <button {disabled}>Kjør oppdrag</button>{models.preview_button(catalog)}<small> Automatisk velger Claude eller Codex per rolle blant tilkoblede abonnementer. «Codex · ChatGPT først» kan bruke betalt API som reserve. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk Codex-analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
     html += management + trials
     for j in jobs:
         batch = (
@@ -338,7 +367,8 @@ def panel(csrf):
             if j["batch"]
             else ""
         )
-        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {h((j["model"] or j["provider"]).title())} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small>{h(j["created"])} UTC{h(batch)}</small>{models.details(j, csrf)}<p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
+        effort = " · " + h(j["effort"]) if j["effort"] else ""
+        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {h((j["model"] or j["provider"]).title())}{effort} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small>{h(j["created"])} UTC{h(batch)}</small>{models.details(j, csrf)}<p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
     return html + "</section>"
 
 

@@ -7,6 +7,7 @@ import secrets
 from html import escape
 
 import model_costs
+import model_selection as selection
 from runner.model_runtime import LEVELS, MODELS
 
 COLUMNS = (
@@ -116,6 +117,28 @@ def ranked(db, project, role, level, candidates):
     return winners[0] if len(winners) == 1 else None
 
 
+def automatic_choice(db, role, focus, catalog=None):
+    default, level, _ = profile(role, focus)
+    risky = bool(RISK.search(focus.casefold()))
+    simple = not risky and bool(SIMPLE.search(focus.casefold()))
+    task = selection.classify(role, focus, default, level, risky, simple)
+    if catalog is None:
+        catalog = available(db)
+    return selection.choose(task, catalog, selection.evidence(db, task.case))
+
+
+def automatic_option(catalog):
+    if any(set(selection.LEVELS).intersection(levels) for levels in catalog.values()):
+        return f'<option value="{selection.ROUTE}">Automatisk · modell og nivå</option>'
+    return ""
+
+
+def preview_button(catalog):
+    if not automatic_option(catalog):
+        return ""
+    return '<button type="submit" name="preview" value="1" formtarget="_blank" style="background:white;color:#09594d">Forhåndsvis automatisk valg</button>'
+
+
 def submit(db, project, role, focus, route):
     parts = route.split("/")
     if len(parts) != 3:
@@ -131,7 +154,11 @@ def submit(db, project, role, focus, route):
             AND mode=? AND state='ferdig' AND model IS NOT NULL AND series IS NULL""",
             (int(level), choice, project, role),
         ).rowcount
-    if action != "model" or not focus.strip() or len(focus) > 500:
+    if (
+        action != "model"
+        or (not focus.strip() and route != selection.ROUTE)
+        or len(focus) > 500
+    ):
         raise ValueError("Velg rolle og oppgave")
     default, automatic, reason = profile(role, focus)
     fast = choice == "astra-fast"
@@ -144,8 +171,13 @@ def submit(db, project, role, focus, route):
     if level not in LEVELS:
         raise ValueError("Ugyldig nivå")
     catalog = available(db)
-    eligible = [k for k in MODELS if level in catalog.get(k, ())]
-    if choice in ("profile", "history"):
+    if route == selection.ROUTE:
+        decision = automatic_choice(db, role, focus, catalog)
+        keys = [decision.model]
+        level = decision.level
+        reason = decision.reason
+    elif choice in ("profile", "history"):
+        eligible = [k for k in MODELS if level in catalog.get(k, ())]
         best = (
             ranked(db, project, role, level, eligible) if choice == "history" else None
         )
@@ -157,7 +189,9 @@ def submit(db, project, role, focus, route):
         keys = [default, "opus" if default == "astra" else "astra"]
     else:
         keys = [choice]
-    if not set(keys) <= set(eligible) or (fast and "fast" not in catalog["astra"]):
+    if any(level not in catalog.get(k, ()) for k in keys) or (
+        fast and "fast" not in catalog["astra"]
+    ):
         raise ValueError("Valgt modell eller nivå er utilgjengelig")
     batch = secrets.token_hex(8) if len(keys) > 1 else None
     for key in keys:
@@ -291,9 +325,30 @@ def details(job, csrf):
     return text
 
 
+POLICY = """<p>Automatisk valg ser på oppgavetekst, rolle og tilgjengelige abonnementer. Risiko, sikkerhet og lansering krever high. Arkitekt, principal og database krever minst medium, bortsett fra små tekstendringer.</p>
+<p>Vi bruker minst tre sammenlignbare forsøk fra samme testoppgave. Kravene er minst 95 poeng i snitt, minst to av tre svar med 100 poeng og høyst to poeng bak beste kvalifiserte alternativ. Uten grunnlag brukes rolleprofilen eller et tilgjengelig alternativ innenfor nivåkravet.</p>
+<p>Kvalitet teller 45 %, stabilitet 25 %, tid 15 % og estimert USD per fulltreff 15 %. Stabilitet kombinerer andel fulltreff og lite poengspenn. Tid og pris måles mot raskeste og billigste kvalifiserte valg. Målingene gjelder syntetiske oppgaver. Faktisk tidsbruk og kostnad kan avvike. Fast og betalt API velges aldri automatisk i denne modusen.</p>"""
+
+
+def preview(decision):
+    content = f"<h2>{escape(decision.model.title())} · {escape(decision.level)}</h2><p>{escape(decision.reason)}</p>"
+    if decision.ranking:
+        rows = []
+        for value, c in decision.ranking:
+            rows.append(f"""<tr><th>{escape(c.model.title())} · {escape(c.level)}</th>
+            <td>{value:.2f}</td><td>{c.quality:.2f}</td><td>{c.spread:.2f}</td>
+            <td>{c.perfect}/{c.n}</td><td>{c.seconds:.1f}</td><td>{model_costs.usd(c.per_success)}</td></tr>""")
+        content += f"""<div style="overflow:auto"><table><caption>Kvalifiserte alternativer</caption>
+        <thead><tr><th>Modell · nivå</th><th>Valgpoeng</th><th>Kvalitet</th><th>Spenn</th>
+        <th>Full pott</th><th>Sekunder</th><th>USD/vellykket</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>"""
+    return content
+
+
 def panel(db, csrf, projects, roles):
     catalog = available(db)
     options = []
+    if option := automatic_option(catalog):
+        options.append(option)
     for key, name in (
         ("profile", "Rolleprofil"),
         ("history", "Historikk med rolleprofil som reserve"),
@@ -370,8 +425,10 @@ def panel(db, csrf, projects, roles):
     <select aria-label="Fagrolle" name="mode">{roles}</select>
     <select aria-label="Modell og nivå" name="preference">{"".join(options)}</select>
     <textarea name="focus" aria-label="Oppgavetekst" placeholder="Beskriv oppgaven og ta med nødvendig grunnlag" maxlength="500" required></textarea>
-    <button {"disabled" if not options else ""}>Start vurdering</button></form>
-    <p>Automatisk nivå bruker først risiko i teksten, deretter fagrollen. Fast bestilles bare ved eksplisitt valg. Dobbeltvurdering og sammenligning sender kun prosjekt, rolle og oppgavetekst til begge leverandører. Det gir to eller tre kjøringer uten tidligere svar.</p>
+    <button {"disabled" if not options else ""}>Start vurdering</button>
+    {preview_button(catalog)}</form>
+    <details><summary>Hvordan velges modell og nivå?</summary>{POLICY}</details>
+    <p>Automatisk velger Claude eller Codex. Med fast modell og automatisk nivå bruker vi først risiko i teksten, deretter fagrollen. Fast bestilles bare ved eksplisitt valg. Dobbeltvurdering og sammenligning sender kun prosjekt, rolle og oppgavetekst til begge leverandører. Det gir to eller tre kjøringer uten tidligere svar.</p>
     <div style="overflow:auto"><table style="width:100%;text-align:right;white-space:nowrap"><caption>Alle målte oppdrag · hele installasjonen</caption>
     <thead><tr><th>Modell</th><th>Antall</th><th>Inn</th><th>Herav cache</th><th>Ut</th><th>Sum</th><th>Priset</th><th>USD totalt</th><th>USD/oppdrag</th><th>Nytte</th></tr></thead>
     <tbody>{"".join(rows)}</tbody></table></div>

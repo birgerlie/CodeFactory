@@ -190,7 +190,7 @@ Kjørerne godtar bare kjente oppgaver fra samme versjon og sender ingen tidliger
 
 #### P1-v1 · endring av eksisterende kode
 
-P1-v1 har tre syntetiske oppgaver med eksisterende kode eller kontrakter i teksten. Modellene får ingen verktøy eller arbeidskopi. Hvert nivå (low, medium, high) koster 27 kjøringer, alle nivåer 81. Hver kombinasjon av oppgave, modell og nivå kjøres tre ganger i nye prosesser. Rekkefølgen roteres. Fast er av, og cache kan gjenbrukes av leverandøren. Ingen ny modellprofil velges automatisk.
+P1-v1 har tre syntetiske oppgaver med eksisterende kode eller kontrakter i teksten. Modellene får ingen verktøy eller arbeidskopi. Hvert nivå (low, medium, high) koster 27 kjøringer, alle nivåer 81. Hver kombinasjon av oppgave, modell og nivå kjøres tre ganger i nye prosesser. Rekkefølgen roteres. Fast er av, og cache kan gjenbrukes av leverandøren. Testserier endrer ingen rolleprofiler. Komplette målinger kan brukes ved neste automatiske modellvalg.
 
 | Oppgave | Vurdering |
 | --- | --- |
@@ -206,7 +206,7 @@ Ved endring av oppgaver eller fasit, opprett en ny versjon. Kjør `uv run --lock
 
 ### Modellvalg og forbruk
 
-Åpne **Modellvalg og forbruk** på forsiden. Velg repo, én rolle og modell. Valgene bygger på en godkjent liste og siste livstegn fra kjørerne. Modellkatalogen fornyes hvert kvarter. Tilgang kan fortsatt stoppe på kvote eller abonnementsvilkår. Eksisterende teamoppdrag og piloter følger sine tidligere valg.
+Åpne **Modellvalg og forbruk** på forsiden. Velg repo, én rolle og modell. Valgene bygger på en godkjent liste og siste livstegn fra kjørerne. Modellkatalogen fornyes hvert kvarter. Tilgang kan fortsatt stoppe på kvote eller abonnementsvilkår. Eksisterende køplasser og piloter beholder sine tidligere valg.
 
 - **Etter oppgave og rolle** bruker høyt nivå ved blant annet migrering, samtidig skriving og tilgangskontroll. Enkle navneendringer får lavt nivå. Ellers avgjør rollen. Manuelt nivå har prioritet. Reglene er nøkkelordbaserte og står i [modellpolicyen](model_management.py).
 - **Rolleprofil** velger Opus for blant annet arkitektur og backend, Fable for produkt og design og Astra for blant annet QA. Dette er startverdier. Fast på Astra er et eget valg som kan bruke mer kvote. Max gir høyeste individuelle innsats. Automatisk delegering er deaktivert.
@@ -216,6 +216,29 @@ Ved endring av oppgaver eller fasit, opprett en ny versjon. Kjør `uv run --lock
 Input inkluderer både cachetreff og eventuell innskriving i cache. Output inkluderer eventuelle resonneringstokens. Disse delmengdene skal ikke legges til en gang til. Oversikten summerer oppdrag med rapportert forbruk. Manglende data betyr ukjent. Klientens eget USD-estimat vises separat der det finnes. Codex oppgir ikke alltid modellversjonen i JSON. Da vises den eksplisitte CLI-versjonen med egen merking. Varigheten utelater ventetid i køen.
 
 Ved endring av [modellregisteret](runner/model_runtime.py) må begge kjørerne og nettappen få samme fil. Codex-tjenesten forventer en arkivrot med underkatalogen `runner/`. Claude bruker `./runner/deploy-claude.sh`. Behold produksjonsvolumene ved oppgradering.
+
+#### Automatisk valg av modell og resonneringsnivå
+
+**Automatisk · modell og nivå** er forhåndsvalgt for nye oppdrag i eierens to skjemaer når en kjører tilbyr et ordinært nivå. Velg **Forhåndsvis automatisk valg** for å se anbefaling og kvalifiserte alternativer per rolle uten å sende noe til modellene. Innsending beregner valget på nytt. Begrunnelsen lagres i oppdragets `reason`. Åpne det i oppdragslisten for å se hvilke målinger eller hvilken reserve som ble brukt.
+
+1. [Velgeren](model_selection.py) gjenkjenner oppgavetyper på norsk og engelsk. For tekniske roller sjekkes kodegjennomgang, testdesign, feilsøking, arkitektur, refaktorering og SQL i den rekkefølgen. Første treff velger én relevant oppgave. Arkitekt, refaktoreringsansvarlig, QA og kodegransker kan bruke sin fagoppgave ved manglende treff. Små tekstendringer og roller uten en relevant prøve bruker profil.
+2. Kun nivåene low, medium og high som er meldt tilgjengelige de siste to minuttene, kan velges. Risikotreff, sikkerhet og lansering krever high. Arkitekt, principal og database krever minst medium med unntak for små tekstendringer. Risiko går foran enkle endringer.
+3. [Testbiblioteket](benchmarks/library.py) ser etter de tre nyeste gyldige seriene blant inntil tolv med alle modeller og nivåer for denne oppgaven. Det kreves minst tre forsøk per kombinasjon med riktig tekstsignatur, leverandør, modellversjon, målinger og prisgrunnlag. Alle modellene må ha fått samme prøve. P1-v1 trenger én full serie. CF-v1 trenger tre. Bare målinger og poeng fra syntetiske standardoppgaver brukes. Ingen svar leses av velgeren. Eierens prosjektspesifikke karakterer står fortsatt i det separate valget **Historikk**.
+4. Modell og nivå må ha minst 95 poeng i snitt, full pott på minst to tredeler av forsøkene og være innenfor to poeng av høyeste kvalifiserte snitt. Velgeren rangerer disse etter tabellen under. Ved likhet prioriteres rolleprofilen og dens nivå.
+5. Uten kvalifiserte data brukes rolleprofilen og nærmeste tilgjengelige nivå innenfor minstekravet. Finnes ingen trygg kombinasjon, får eieren en melding. Ingen oppdrag i den forespørselen legges da i køen.
+
+| Kriterium | Vekt | Beregning på skala 0–100 |
+| --- | ---: | --- |
+| Kvalitet | 45 % | Gjennomsnittlig poengsum |
+| Stabilitet | 25 % | Gjennomsnittet av prosent fulltreff og 100 minus spennet mellom beste og svakeste forsøk |
+| Tid | 15 % | 100 ganger korteste snittid delt på kandidatens snittid, uten kø |
+| Kostnad | 15 % | 100 ganger laveste USD per fulltreff delt på kandidatens USD per fulltreff |
+
+Dette er startverdier for beslutningsregelen. Testene måler små, syntetiske oppgaver. Valgpoeng er en relativ rangering og sier ikke hvor sannsynlig det er at et reelt oppdrag lykkes.
+
+Ruten `model/auto/auto` velger separat for hver rolle i teamet eller brukerinnsiktsgruppen. Den bestiller aldri Fast, xhigh, max eller betalt API som reserve. Eksplisitte modeller, nivåer, sammenligninger, leverandørvalg og eksisterende `auto` for Codex har uendret betydning. GitHub-utløsere og pilotvurderinger er fortsatt knyttet til Codex. Valget låses ved kølegging.
+
+Ved uventede valg kan eieren straks bruke manuell modell eller rolleprofil. Nettappen kan tilbakeføres alene. Det er ingen endring i kjørepakker, databaseformat eller pågående oppdrag. [Testene](test_model_selection.py) bruker syntetiske målinger.
 
 #### Kostnad per oppdrag og per vellykket resultat
 
