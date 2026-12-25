@@ -1,8 +1,24 @@
 # Code Factory
 
-En arbeidsmetode og et kjørbart verktøy for én produkteier og flere utviklingsagenter.
+Code Factory samler brukerbehov, utviklingsoppgaver, tester og eierbeslutninger på tvers av GitHub-prosjekter. Claude Code og Codex kan lese samme historikk gjennom MCP. Produkteieren følger opp saker, vurderer piloter og tar beslutninger i nettappen.
+
+[Kom i gang](#start-i-claude-code-eller-codex) · [Utviklingsstandarder](#engineering-standards) · [Pilotering](PILOTS.md) · [Produksjonskontroll](#kontroll-etter-utrulling) · [Apache 2.0](LICENSE)
 
 [Oversikt](https://codefactory-production-873ff543.up.railway.app/) · [Arbeidsflyter](skills/code-factory/SKILL.md) · [Roller](skills/code-factory/references/roles) · [Metoder](skills/code-factory/references/methods) · [Tjenester](services) · [Spill piloten](https://juleverksted-production.up.railway.app/)
+
+## Start i Claude Code eller Codex
+
+Kjør `./setup.sh` i en betrodd klone med uv, Git og de aktuelle klientene installert. Skriptet legger til en skill og en stdio-server i brukerprofilen. Eksisterende servere med samme navn blir stående. Åpne en ny økt. Bruk `/code-factory` i Claude Code eller `$code-factory` i Codex og legg til et konkret mål.
+
+> $code-factory standup for birgerlie/CodeFactory. Hva trenger meg, og hvilke funn er fortsatt uavklarte?
+
+> $code-factory integrasjon for birgerlie/CodeFactory. Jeg vil filtrere standuptavlen på rolle. Finn en tilsvarende funksjon, vis hva vi kan gjenbruke og foreslå en test av dagens oppførsel før du endrer kode.
+
+> Finn ut hvorfor vi har task:2. Utfordre planen, se etter en enklere løsning og gi meg et konkret forsøk som kan endre anbefalingen.
+
+> Land økten. Send en handoff til claude i tråden leveranse med testresultat, uløste spørsmål og første handling.
+
+Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/code-factory/SKILL.md) og tilgang til de lenkede kortene. Femtrinnsmetoden er inspirert av Lasse Flagstads *Your AI Sales Assistant v2*. Innholdet er tilpasset produktutvikling.
 
 ## Engineering Standards
 
@@ -18,21 +34,9 @@ Kjør `uv run --locked python -m unittest -v test_engineering` for lokale kontro
 
 Bruk `$code-factory integrasjon` med en konkret brukerreise. [Arbeidsflyten](skills/code-factory/references/flows/integrasjon.md) bruker Brownfield ved eksisterende kode, data eller grensesnitt. Ved selvstendig nyetablering brukes Greenfield. For små endringer holder én referanse, ett begrunnet valg og en før/etter-test.
 
-## Start i Claude Code eller Codex
-
-Kjør `./setup.sh` i en betrodd klone med uv, Git og de aktuelle klientene installert. Skriptet legger til en skill og en stdio-server i brukerprofilen. Eksisterende servere med samme navn blir stående. Åpne en ny økt. Bruk `/code-factory` i Claude Code eller `$code-factory` i Codex og legg til et konkret mål.
-
-> Kjør standup for juleverksted. Les siste aktivitet og åpne innvendinger. Hvilken antakelse er viktigst å teste i dag?
-
-> Finn ut hvorfor vi har task:2. Utfordre planen, se etter en enklere løsning og gi meg et konkret forsøk som kan endre anbefalingen.
-
-> Land økten. Send en handoff til claude i tråden leveranse med testresultat, uløste spørsmål og første handling.
-
-Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/code-factory/SKILL.md) og tilgang til de lenkede kortene. Femtrinnsmetoden er inspirert av Lasse Flagstads *Your AI Sales Assistant v2*. Innholdet er tilpasset produktutvikling.
-
 ## En leveranse fra start til slutt
 
-1. Les **inbox**, **thread** og **graph** for valgt prosjekt. Avtal en stabil prosjektnøkkel. Bruk owner/repo for automatisk kobling til GitHub-hendelser. Piloten bruker juleverksted.
+1. Les **inbox**, **thread** og **graph** for valgt prosjekt. Avtal en stabil prosjektnøkkel. Bruk owner/repo for automatisk kobling til GitHub-hendelser. Bruk for eksempel `birgerlie/CodeFactory`. Eksemplene med `juleverksted` nedenfor gjelder en lokal øvingsgraf.
 2. Opprett **goal** med bruker, ønsket utfall, begrunnelse, måling og kilde. Opprett **task** med returnert ID, ansvarlig og ferdigkriterium. Registrering er et forslag.
 3. Slå opp behov med **catalog**. Registrer kildebelagte tripler med **relate**. Bruk nodenes eksakte ID-er fra graph. **library** gir kortene som ren tekst.
 4. Bruk **post** med type question, proposal, dissent, handoff, note, retro eller standup. Oppgi samme topic for å svare. Handoff og dissent krever task_id. Ved uenighet angi belegg, skade og avgjørende test. Oppgaver og meldinger leses ved aktiv kjøring, de vekker ikke en inaktiv klient.
@@ -55,6 +59,27 @@ Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/co
 
 Både lokal `factory.py serve` og webserveren bruker `mcp_server.mcp_app`. Python-kallere som tidligere importerte `factory.mcp_app` bruker nå `mcp_server.mcp_app`. [Oppfølging av arkitekturgjennomgangen](docs/pilot-refactor.md) beskriver migrering, testdekning og forutsetninger ved utrulling.
 
+### Fra bestilling til pilot
+
+1. Velg **Foreslå en ny oversikt** på forsiden. Velg åpne standupoppgaver, aktive piloter eller røde CI-sjekker. Beskriv hva du trenger.
+2. Tre roller vurderer bestillingen. Ved enstemmig anbefaling om bygging med lav risiko får teamet en oppgave. I MCP-verktøyet `build_queue` ligger hvert akseptansekriterium med ID, rolle og tekst i `acceptance_criteria`.
+3. Den lokale pilotarbeideren lager en avgrenset XML-mal. Både arbeideren og serveren sjekker at datakilden stemmer med valget. En separat gjennomgang vurderer om innholdet løser behovet.
+4. GitHub Actions tester kandidatgrenen. Ved levering kontrollerer serveren revisjon, mal og kilde på nytt. Innlevering, visning og tilbakemelding er forskjellige hendelser. Følg saken i [Produktstyret](https://codefactory-production-873ff543.up.railway.app/requests).
+
+Les [pilotreglene](PILOTS.md) for stoppvilkår, gruppeforsøk og nye versjoner. Bestillinger fra før kildevalget ble innført kan kreve avklaring.
+
+### Hvor ligger reglene?
+
+| Ansvar | Kilde |
+|---|---|
+| Prosjektliste, roller og mandat | [project_config.py](project_config.py) |
+| GitHub-status per revisjon | [ci_status.py](ci_status.py) |
+| Oppgaver og bevarte kriterier | [buildqueue.py](buildqueue.py) |
+| Vurderinger og felles pilotstart | [requestflow.py](requestflow.py) |
+| Tilgang, pause og utløp | [pilotgate.py](pilotgate.py) |
+| Automatisk oversikt og malregler | [autodev.py](autodev.py) og [viewspec.py](viewspec.py) |
+| MCP-registrering og lokal formidling | [mcp_server.py](mcp_server.py) og [bridge.py](bridge.py) |
+
 ## Lokal bruk og tester
 
 Lokal SQLite ligger i `~/.local/share/code-factory`. Sett FACTORY_HOME for isolerte kjøringer. Bruk returnerte ID-er i egen database. Eksemplene viser pilotens lokale ID.
@@ -62,7 +87,14 @@ Lokal SQLite ligger i `~/.local/share/code-factory`. Sett FACTORY_HOME for isole
 ```sh
 uv sync --locked
 uv run --locked python -m unittest -v
+uv run --locked python -m docs.audit_pilots
+uv run --locked python test_engineering.py
 (cd game && npm ci && npm test)
+```
+
+Følgende eksempler bruker en lokal graf og kan skrive data. Erstatt prosjekt og oppgave-ID med egne verdier. Eierbeslutninger registreres av eieren selv.
+
+```sh
 uv run python workers.py juleverksted task:2 --game-test --retro
 uv run python factory.py graph juleverksted task:2
 uv run python factory.py export juleverksted > graph.jsonld
@@ -80,11 +112,28 @@ Spilltesten bruker Chrome lokalt. Sett GAME_URL for å teste en driftet instans.
 
 ## Drift på Railway
 
-To separate tjenester følger main. Roten er Code Factory med persistent volum /data. /game er en egen Node-tjeneste med WebSocket. Begge bruker port 8080. Endringer på main kan utløse ny deploy og avbryte aktive spill. Bruk én instans av hver. Ta sikkerhetskopi av volumet før migrering.
+| Tjeneste | Kilde og oppdatering | Drift |
+|---|---|---|
+| `codefactory` | Roten av repoet, følger `main` | Nettapp og MCP på port 8080. SQLite ligger på volumet `/data`. |
+| `codex-runner` | [runner/](runner/), festet til valgt commit | Kjører rolleoppdrag uten offentlig inngang. Eget volum på `/codex`. |
+| `juleverksted` | [game/](game/), egen utrulling ved spillendringer | Node og WebSocket. Omstart avbryter aktive spillrom. |
+| Lokal pilotarbeider | [devworker.py](devworker.py), [viewspec.py](viewspec.py) og [rollepakken](runner/roles.json) | Egen installasjon på Mac. Oppdater de tre filene samlet og behold privat konfigurasjon. |
 
-Definer FACTORY_URL, numerisk GITHUB_OWNER_ID og to uavhengige tilfeldige hemmeligheter SESSION_KEY og FACTORY_AGENT_KEY på minst 32 tegn. Kun /health og registrerings-/innloggingsflyten skal være tilgjengelig uten innlogging. Ved første besøk velger eieren å opprette en privat GitHub App. Bare angitt GitHub-ID kan fullføre registreringen eller åpne oversikten. GitHub App-hemmeligheter lagres på volumet. Installer appen bare i valgte personlige repoer dersom signerte webhooks for saker og PR-er ønskes. Kommentarer behandles som data. Innlogging krever ingen installasjon i andre repoer. Ingen hemmeligheter i Git.
+Bruk én instans av hver tjeneste. Ta sikkerhetskopi av datavolumet før migrering. Ved endrede fagkort må rollepakken bygges og testes før utrulling. Oppdater den versjonsfestede kjøreren når innholdet i `runner/` endres.
+
+Definer FACTORY_URL, numerisk GITHUB_OWNER_ID og to uavhengige tilfeldige hemmeligheter SESSION_KEY og FACTORY_AGENT_KEY på minst 32 tegn. Bruk `/health` for offentlig helsesjekk. Eierfunksjoner krever innlogging. MCP, webhooks, spørreskjemaer og pilotklienter har egne tilgangsregler. Ved første besøk velger eieren å opprette en privat GitHub App. Bare angitt GitHub-ID kan fullføre registreringen eller åpne oversikten. GitHub App-hemmeligheter lagres på volumet. Installer appen bare i valgte personlige repoer dersom signerte webhooks for saker og PR-er ønskes. Kommentarer behandles som data. Innlogging krever ingen installasjon i andre repoer. Ingen hemmeligheter i Git.
 
 Bruk /mcp med Bearer-nøkkel for betrodde agentklienter. En lokal klient kan bruke en privat fil `$FACTORY_HOME/remote.json` (standardmappe over) med feltene url (HTTPS-opprinnelse uten avsluttende skråstrek) og token. Sett filmodus 600. Start MCP-klienten på nytt. Arbeidsdata går til felles graf. Kort og tjenestekatalog leses fra lokal klone. Ingen automatisk kopiering mellom lokal og driftet graf. Agentnavn og mottakere er samarbeidsetiketter. Alle med agentnøkkelen kan lese hele agentgrafen og legge inn påstander. Kun autentisert eier i nettappen kan skrive beslutninger i driftet graf. Roter nøkkelen ved mistanke om lekkasje.
+
+### Kontroll etter utrulling
+
+1. Sammenlign `git rev-parse HEAD` med commit i GitHub Actions og aktiv Railway-deploy. Bekreft at riktig prosess kjører på forventet volum.
+2. Kjør `curl -fsS https://codefactory-production-873ff543.up.railway.app/health`. Forvent `ok`. Sjekk at anonyme forespørsler til `/requests` og `/mcp` avvises.
+3. Les `board` og `build_queue` for riktig prosjekt gjennom den tilkoblede klienten. Et lokalt oppslag i `library` alene bekrefter ikke kontakt med produksjon.
+4. Sjekk den lokale pilotarbeiderens siste kjøring og ferskt livstegn på serveren. For Railway-kjøreren må du kontrollere både rollepakken og modelltilgangen. En prosess kan være online uten innlogging.
+5. Verifiser faktisk pilottilgang separat. En grønn CI-jobb kan bety at leveringen ble behandlet uten at piloten ble aktivert. Endret kode for beslutningslisten krever ny vurdering og sak.
+
+Ved feil, stans nye bestillinger og sammenlign med siste fungerende revisjon før tilbakeføring. Se [migrering og tilbakevei](docs/pilot-refactor.md).
 
 ### Utvidelse
 
@@ -92,7 +141,7 @@ Nytt tjenestekort legges i services med én fil per id, økt revision ved endrin
 
 ## Repoagenter og CI
 
-`teams.py` definerer mandat og omfang. Hold listen lik GitHub-installasjonen. Porteføljen, spørringene, CI-webhookene og team-oppslagene er avgrenset til de fem oppførte repoene. Hent `team(project="birgerlie/CNE")` fra MCP og bruk `inbox` med samme prosjektnavn. Ukjent eller ufullstendig CI krever ny kontroll. GitHub-appen trenger lesetilgang til Checks, Commit statuses og Actions for CI. Aktiver Check run, Status og Workflow run. Den henter statuser ved innlogging. Velg Oppdater fra GitHub ved ny head, omkjøringer eller manglende hendelser. En feilet sjekk lager et deduplisert undersøkelsesspørsmål, ikke en automatisk kodeendring. Status på hovedgrenen omfatter også deploysignaler. Rapportene er ikke en godkjenning for merge.
+`project_config.py` definerer mandat og omfang. `teams.py` samler prosjektstatus og ruter GitHub-hendelser. Hold listen lik GitHub-installasjonen. Porteføljen, spørringene, CI-webhookene og team-oppslagene er avgrenset til de fem oppførte repoene. Hent `team(project="birgerlie/CNE")` fra MCP og bruk `inbox` med samme prosjektnavn. Ukjent eller ufullstendig CI krever ny kontroll. GitHub-appen trenger lesetilgang til Checks, Commit statuses og Actions for CI. Aktiver Check run, Status og Workflow run. Den henter statuser ved innlogging. Velg Oppdater fra GitHub ved ny head, omkjøringer eller manglende hendelser. En feilet sjekk lager et deduplisert undersøkelsesspørsmål, ikke en automatisk kodeendring. Status på hovedgrenen omfatter også deploysignaler. Rapportene er ikke en godkjenning for merge.
 
 ## Codex på Railway
 
@@ -125,3 +174,8 @@ Alle prosjekter har manuell registrering av intervjuer, observasjoner, support e
 ## Talte møter
 
 Tidligere AI-innlegg i forumet kan oppsummeres i tale med GPT-Live 1.1 når OPENAI_VOICE_API_KEY er satt på webtjenesten codefactory med riktig Live-tilgang. Ingen bruk av mikrofon eller automatisk lyd. Valgte innlegg går til OpenAI når eieren bekrefter avspilling. Faste AI-stemmer er knyttet til rollene. Lyd er en generert gjengivelse som kan avvike fra ordlyden. Skriftlig vedtak og referat er autoritative. Betales separat, med én Live-økt per innlegg. Bruk enkeltinnlegg først.
+
+
+## Lisens
+
+Code Factory er lisensiert under [Apache License 2.0](LICENSE) (`Apache-2.0`). Tredjepartsavhengigheter har egne lisenser.
