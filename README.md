@@ -4,6 +4,20 @@ En arbeidsmetode og et kjørbart verktøy for én produkteier og flere utvikling
 
 [Oversikt](https://codefactory-production-873ff543.up.railway.app/) · [Arbeidsflyter](skills/code-factory/SKILL.md) · [Roller](skills/code-factory/references/roles) · [Metoder](skills/code-factory/references/methods) · [Tjenester](services) · [Spill piloten](https://juleverksted-production.up.railway.app/)
 
+## Engineering Standards
+
+[Første arkitekturgjennomgang](docs/architecture-review.md) · [Velg fagkort](skills/code-factory/references/engineering/index.md) · [Gjennomfør arkitekturgjennomgang](skills/code-factory/references/engineering/audit.md)
+
+Bruk `$code-factory audit` med prosjekt og brukerreise. Slå opp ett kort med `uv run --locked python factory.py library engineering/naming` eller MCP-verktøyet `library`. Ved endret rollekort eller tilknyttet fagkort, regenerer `runner/roles.json` med `uv run --locked python build_roles.py` og kontroller diffen.
+
+Kjør `uv run --locked python -m unittest -v test_engineering` for lokale kontroller. Den vanlige CI-jobben kjører dem med resten av testene. For importkartet, kjør `uv run --locked python test_engineering.py`. Ved fjerning av en syklisk import, fjern også den tilsvarende oppføringen i grunnlinjen. Begrunn nye grenser ved arkitekturgjennomgang.
+
+### Ny funksjon i et eksisterende produkt
+
+[Se før- og etterkontroll for Code Factory](docs/integration-review.md)
+
+Bruk `$code-factory integrasjon` med en konkret brukerreise. [Arbeidsflyten](skills/code-factory/references/flows/integrasjon.md) bruker Brownfield ved eksisterende kode, data eller grensesnitt. Ved selvstendig nyetablering brukes Greenfield. For små endringer holder én referanse, ett begrunnet valg og en før/etter-test.
+
 ## Start i Claude Code eller Codex
 
 Kjør `./setup.sh` i en betrodd klone med uv, Git og de aktuelle klientene installert. Skriptet legger til en skill og en stdio-server i brukerprofilen. Eksisterende servere med samme navn blir stående. Åpne en ny økt. Bruk `/code-factory` i Claude Code eller `$code-factory` i Codex og legg til et konkret mål.
@@ -36,6 +50,10 @@ Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/co
 | decision | rulesOn | goal, task eller dissent |
 
 **why** følger utgående relasjoner fra en node. **neighbors** følger begge veier. **gaps** viser målinger helt uten rapporterte observasjoner. **dissent** viser innvendinger uten eierbeslutning. Et målepunkt med motbevis forsvinner fra gaps og flagges av assess. En rapport er en påstand med kilde, ingen garanti. Behold historikken ved endret mål og opprett et nytt målkort.
+
+## MCP og pilotflyt
+
+Både lokal `factory.py serve` og webserveren bruker `mcp_server.mcp_app`. Python-kallere som tidligere importerte `factory.mcp_app` bruker nå `mcp_server.mcp_app`. [Oppfølging av arkitekturgjennomgangen](docs/pilot-refactor.md) beskriver migrering, testdekning og forutsetninger ved utrulling.
 
 ## Lokal bruk og tester
 

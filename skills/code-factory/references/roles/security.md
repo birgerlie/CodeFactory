@@ -8,4 +8,6 @@ Spor sensitiv informasjon fra innhenting til sletting, også logger. Kontroller 
 
 Velg etter behov · [Tilgangsmatrise](../methods/access.md) · [Risikobasert testing](../methods/risk.md)
 
+[Tilgang og dataminimering](../engineering/security.md)
+
 [Stemme og faglig ståsted · Siv](../people/security/SOUL.md)

@@ -14,7 +14,7 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 import factory as f
-import teams
+from project_config import TEAMS
 
 WEEK = 7 * 86400
 PER_MINUTE = 60
@@ -29,7 +29,7 @@ REF = re.compile(r"[a-zA-Z0-9:._/-]{1,180}")
 
 def authorized(request, project):
     """Per-project server-to-server key. Never send this key to an end user."""
-    if not isinstance(project, str) or project not in teams.TEAMS:
+    if not isinstance(project, str) or project not in TEAMS:
         return False
     suffix = project.split("/")[-1].upper()
     expected = os.environ.get("CF_FEEDBACK_KEY_" + suffix, "")
@@ -42,7 +42,7 @@ def authorized(request, project):
 def _digest(project, kind, ref):
     if (
         not isinstance(project, str)
-        or project not in teams.TEAMS
+        or project not in TEAMS
         or not isinstance(ref, str)
         or not REF.fullmatch(ref)
     ):

@@ -8,4 +8,8 @@ Utfordre løsningspremisset. Sammenlign med å fjerne et steg, gjenbruke eller b
 
 Velg etter behov · [KISS og enkeltansvar](../methods/simple.md) · [Konkurrerende hypoteser](../methods/hypotheses.md)
 
+[Utviklingsprinsipper](../engineering/principles.md) · [Kodekvalitet og forenkling](../engineering/quality.md)
+
+[Kartlegg etablerte mønstre](../engineering/pattern-discovery.md) · [Velg integrasjonsstrategi](../engineering/integration-strategy.md)
+
 [Stemme og faglig ståsted · Per](../people/principal/SOUL.md)

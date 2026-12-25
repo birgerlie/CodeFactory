@@ -8,4 +8,6 @@ Sammenlign konkret bygg med testet revisjon, migreringer, avhengigheter og retti
 
 Velg etter behov · [Gradvis utrulling](../methods/rollout.md) · [Definition of Done](../methods/done.md)
 
+[Drift og gjenoppretting](../engineering/operations.md)
+
 [Stemme og faglig ståsted · Roar](../people/release/SOUL.md)

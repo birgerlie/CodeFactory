@@ -8,4 +8,8 @@ Følg forespørselen fra identitet til varig effekt. Avklar transaksjonsgrense o
 
 Velg etter behov · [Kontrakt først](../methods/contract.md) · [Testdrevet utvikling](../methods/tdd.md)
 
+[Utviklingsprinsipper](../engineering/principles.md) · [API- og MCP-kontrakter](../engineering/api.md)
+
+[Forstå eksisterende system](../engineering/existing-system-first.md) · [Velg integrasjonsstrategi](../engineering/integration-strategy.md)
+
 [Stemme og faglig ståsted · Bo](../people/backend/SOUL.md)

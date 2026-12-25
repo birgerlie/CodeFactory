@@ -14,7 +14,17 @@ import dispatch
 import factory as f
 import learning
 import pilotgate
-import teams
+from project_config import TEAMS
+
+VIEW_PHASES = {
+    "queued": "Venter på lokal agent",
+    "review": "Tre uavhengige vurderinger",
+    "coding": "Utvikling og separat kodegjennomgang",
+    "ci": "Venter på GitHub CI",
+    "held": "Trenger avklaring",
+    "live": "Levert",
+    "rejected": "Avvist",
+}
 
 STAGES = {
     "waiting": "Venter på produktteamet",
@@ -41,6 +51,14 @@ def init(db):
     db.execute(
         """CREATE TABLE IF NOT EXISTS participants(attempt INTEGER,user_key TEXT,used INTEGER DEFAULT 0,outcome TEXT,PRIMARY KEY(attempt,user_key))"""
     )
+    if "acceptance" not in {
+        row[1] for row in db.execute("PRAGMA table_info(assessments)")
+    }:
+        db.execute("ALTER TABLE assessments ADD COLUMN acceptance TEXT")
+    if "expected_source" not in {
+        row[1] for row in db.execute("PRAGMA table_info(requests)")
+    }:
+        db.execute("ALTER TABLE requests ADD COLUMN expected_source TEXT")
     pilotgate.init(db)
 
 
@@ -144,135 +162,188 @@ def context(job):
             return {
                 "feature_review": r["body"],
                 "feature": r["feature"],
-                "goal": teams.TEAMS[r["project"]]["goal"],
+                "goal": TEAMS[r["project"]]["goal"],
             }
 
 
-def build(db, r):
+def build(db, request):
     criteria = [
-        x[0]
-        for x in db.execute(
-            "SELECT reason FROM assessments WHERE req=? AND vote='build'", (r["id"],)
+        {
+            "id": f"assessment:{row['job']}",
+            "role": row["role"],
+            "text": row["acceptance"] or row["reason"],
+            "legacy": row["acceptance"] is None,
+        }
+        for row in db.execute(
+            "SELECT * FROM assessments WHERE req=? AND vote='build' ORDER BY job",
+            (request["id"],),
         )
     ]
     task = buildqueue.enqueue(
         db,
-        r["id"],
-        r["project"],
-        r["feature"],
-        "\n".join([r["body"], *criteria])[:1200],
+        request["id"],
+        request["project"],
+        request["feature"],
+        request["body"][:1200],
+        criteria=criteria,
+        expected_source=request["expected_source"],
     )
-    db.execute("UPDATE requests SET task=? WHERE id=?", (task, r["id"]))
-    move(db, r, "build", f"{task} sendt til teamet. Venter på testet kandidat.")
+    db.execute("UPDATE requests SET task=? WHERE id=?", (task, request["id"]))
+    move(db, request, "build", f"{task} sendt til teamet. Venter på testet kandidat.")
 
 
 def evaluate(db, job, body, ok):
     init(db)
-    r = db.execute(
+    request = db.execute(
         "SELECT * FROM requests JOIN assessments ON req=id WHERE job=?", (job,)
     ).fetchone()
-    if not r:
+    if not request:
         return False
     try:
-        a = json.loads(body)
-        vote = a["decision"]
-        f.check(a["reason"], a["acceptance"])
-        if not ok or vote not in ("build", "reject", "ask") or a["risk"] != "low":
+        assessment = json.loads(body)
+        vote = assessment["decision"]
+        f.check(assessment["reason"], assessment["acceptance"])
+        if (
+            not ok
+            or vote not in ("build", "reject", "ask")
+            or assessment["risk"] != "low"
+        ):
             vote = "ask"
-        reason = (a["reason"] + " · " + a["acceptance"])[:270]
+        reason = assessment["reason"][:270]
+        acceptance = assessment["acceptance"]
     except (ValueError, TypeError, KeyError, RecursionError):
-        vote, reason = "ask", "Mangler gyldig vurdering."
+        vote, reason, acceptance = "ask", "Mangler gyldig vurdering.", None
     db.execute(
-        "UPDATE assessments SET vote=?,reason=? WHERE job=?", (vote, reason, job)
+        "UPDATE assessments SET vote=?,reason=?,acceptance=? WHERE job=?",
+        (vote, reason, acceptance, job),
     )
     votes = {
-        x[0] for x in db.execute("SELECT vote FROM assessments WHERE req=?", (r["id"],))
+        x[0]
+        for x in db.execute(
+            "SELECT vote FROM assessments WHERE req=?", (request["id"],)
+        )
     }
-    if r["stage"] == "review" and None not in votes:
+    if request["stage"] == "review" and None not in votes:
         if votes == {"build"}:
-            build(db, r)
+            build(db, request)
         elif votes == {"reject"}:
-            move(db, r, "reject", "Tre av tre anbefaler avvisning. Ingen utvikling.")
+            move(
+                db,
+                request,
+                "reject",
+                "Tre av tre anbefaler avvisning. Ingen utvikling.",
+            )
         else:
             move(
                 db,
-                r,
+                request,
                 "ask",
                 "Usikkerhet, risiko eller uenighet. Vil du sende til utvikling?",
             )
     return True
 
 
+def start_pilot(db, request, version, message):
+    """Bind a verified candidate and its first participant in the caller's transaction."""
+    if not db.in_transaction:
+        raise RuntimeError("Pilot activation needs a write transaction")
+    request_id = request["id"]
+    request = get(db, request_id)
+    if request["stage"] != "build" or not request["segment"]:
+        raise ValueError("Bestillingen er ikke klar for pilot")
+    project, feature = request["project"], request["feature"]
+    if pilotgate.has_active_trial(db, project, feature):
+        raise ValueError("Aktiv pilot")
+    # Expiration must never replace a released version or reopen a closed attempt.
+    if (
+        db.execute(
+            """SELECT 1 FROM pilot_trials t JOIN requests r ON t.request_id=r.id
+        WHERE t.project=? AND t.feature=? AND t.paused=0 AND r.stage='all'""",
+            (project, feature),
+        ).fetchone()
+        or db.execute(
+            "SELECT 1 FROM pilot_trials WHERE request_id=? AND version=?",
+            (request_id, version),
+        ).fetchone()
+    ):
+        raise ValueError("Eksisterende pilotbinding")
+    attempt = pilotgate.arm(
+        db, request_id, project, feature, request["user_key"], version
+    )
+    db.execute(
+        "INSERT INTO participants(attempt,user_key) VALUES(?,?)",
+        (attempt, request["user_key"]),
+    )
+    buildqueue.done(db, request_id)
+    move(db, request, "pilot", message)
+    return attempt
+
+
 async def ready(req):
     import outreach
 
     try:
-        a = json.loads(await outreach._body(req))
-        p = a["project"]
-        if p not in teams.TEAMS:
+        payload = json.loads(await outreach._body(req))
+        project = payload["project"]
+        if project not in TEAMS:
             raise ValueError()
-        key = os.getenv("CF_BUILD_KEY_" + p.split("/")[-1].upper(), "")
+        key = os.getenv("CF_BUILD_KEY_" + project.split("/")[-1].upper(), "")
         if (
             len(key) < 32
             or not hmac.compare_digest(
                 req.headers.get("authorization", "").encode(),
                 ("Bearer " + key).encode(),
             )
-            or outreach.authorized(req, p)
+            or outreach.authorized(req, project)
         ):
             return JSONResponse({}, 403)
         if (
-            type(a["request_id"]) is not int
-            or not 0 < a["request_id"] < 2**63
-            or not re.fullmatch("[0-9a-f]{40}", a["version"])
-            or not all(a[k] is True for k in ("ci", "review", "isolated", "rollback"))
+            type(payload["request_id"]) is not int
+            or not 0 < payload["request_id"] < 2**63
+            or not re.fullmatch("[0-9a-f]{40}", payload["version"])
+            or not all(
+                payload[k] is True for k in ("ci", "review", "isolated", "rollback")
+            )
         ):
             raise ValueError()
         with f.database() as db:
             db.execute("BEGIN IMMEDIATE")
             init(db)
-            r = get(db, a["request_id"])
+            request = get(db, payload["request_id"])
             if (
-                r["project"] != p
-                or r["stage"] != "build"
-                or r["feature"] != a["feature"]
-                or not r["segment"]
+                request["project"] != project
+                or request["stage"] != "build"
+                or request["feature"] != payload["feature"]
+                or not request["segment"]
             ):
                 raise ValueError()
-            db.execute(
-                """UPDATE pilot_trials SET paused=1 WHERE expires_at<=? AND request_id IN (SELECT id FROM requests WHERE stage IN ('pilot','peers','board'))""",
-                (int(time.time()),),
+            if (
+                request["source"].startswith("auto:")
+                and not db.execute(
+                    "SELECT 1 FROM auto_views WHERE id=? AND phase='held'",
+                    (request["id"],),
+                ).fetchone()
+            ):
+                raise ValueError("Automatisk kandidat krever egen CI-kontroll")
+            attempt = start_pilot(
+                db, request, payload["version"], "Kandidat klar for innsender alene."
             )
-            if db.execute(
-                "SELECT 1 FROM pilot_trials WHERE project=? AND feature=? AND paused=0",
-                (p, r["feature"]),
-            ).fetchone():
-                raise ValueError()
-            attempt = pilotgate.arm(
-                db, r["id"], p, r["feature"], r["user_key"], a["version"]
-            )
-            db.execute(
-                "INSERT INTO participants(attempt,user_key) VALUES(?,?)",
-                (attempt, r["user_key"]),
-            )
-            buildqueue.done(db, r["id"])
-            move(db, r, "pilot", "Kandidat klar for innsender alene.")
         return JSONResponse({"attempt": attempt})
     except (ValueError, KeyError, TypeError, RecursionError):
         return JSONResponse({}, 400)
 
 
-def gate(db, t, key, segment, op, payload):
-    r = get(db, t["request_id"])
-    if r["stage"] == "all":
+def gate(db, trial, key, segment, op, payload):
+    request = get(db, trial["request_id"])
+    if request["stage"] == "all":
         return op == "check"
     if (
-        t["expires_at"] <= time.time()
-        or segment != r["segment"]
-        or r["stage"] not in ("pilot", "peers", "board")
+        pilotgate.trial_status(trial, time.time()) != "active"
+        or segment != request["segment"]
+        or request["stage"] not in ("pilot", "peers", "board")
     ):
         return False
-    pair = (t["attempt"], key)
+    pair = (trial["attempt"], key)
     member = db.execute(
         "SELECT * FROM participants WHERE attempt=? AND user_key=?", pair
     ).fetchone()
@@ -280,9 +351,9 @@ def gate(db, t, key, segment, op, payload):
         if member:
             return True
         if (
-            r["stage"] != "peers"
+            request["stage"] != "peers"
             or db.execute(
-                "SELECT count(*) FROM participants WHERE attempt=?", (t["attempt"],)
+                "SELECT count(*) FROM participants WHERE attempt=?", (trial["attempt"],)
             ).fetchone()[0]
             >= N + 1
         ):
@@ -291,7 +362,7 @@ def gate(db, t, key, segment, op, payload):
         return True
     if (
         not member
-        or payload.get("attempt") != t["attempt"]
+        or payload.get("attempt") != trial["attempt"]
         or type(payload.get("attempt")) is not int
     ):
         return False
@@ -308,36 +379,36 @@ def gate(db, t, key, segment, op, payload):
         (outcome, *pair),
     )
     if outcome != "better":
-        pilotgate.pause(db, r["id"])
+        pilotgate.pause(db, request["id"])
         move(
             db,
-            r,
+            request,
             "paused",
             "Piloten stoppet. En deltaker svarte "
             + ("verre" if outcome == "worse" else "uendret")
             + ".",
         )
-    elif key == r["user_key"]:
+    elif key == request["user_key"]:
         db.execute(
             "UPDATE pilot_trials SET expires_at=? WHERE attempt=?",
-            (int(time.time()) + pilotgate.WINDOW, t["attempt"]),
+            (int(time.time()) + pilotgate.WINDOW, trial["attempt"]),
         )
         move(
             db,
-            r,
+            request,
             "peers",
             f"Innsender bekreftet bedring etter bruk. Åpnet for inntil {N} med samme profil.",
         )
     elif (
         db.execute(
             "SELECT count(*) FROM participants WHERE attempt=? AND outcome='better'",
-            (t["attempt"],),
+            (trial["attempt"],),
         ).fetchone()[0]
         == N + 1
     ):
         move(
             db,
-            r,
+            request,
             "board",
             f"Innsender og {N}/{N} i gruppen opplevde bedring. Lite utvalg. Skal denne versjonen åpnes for alle med tilgang?",
         )
@@ -425,14 +496,14 @@ def page(csrf, only=None, embedded=False):
             out.append(
                 f"""<section id="request-{i}"><small>#{i} · {h(r["project"])} · {r["created"]} UTC</small><h2>{h(r["feature"])}</h2><b>{label}</b><p>{h(r["body"])}</p>"""
             )
+            if r["expected_source"]:
+                out.append(f"<p>Valgt datakilde · {h(r['expected_source'])}</p>")
             if r["source"].startswith("auto:"):
-                import autodev
-
                 v = db.execute("SELECT * FROM auto_views WHERE id=?", (i,)).fetchone()
                 if v:
                     out.append(
                         "<p>"
-                        + autodev.PHASES[v["phase"]]
+                        + VIEW_PHASES[v["phase"]]
                         + " · "
                         + h(v["reason"] or "")
                         + "</p>"
@@ -447,6 +518,8 @@ def page(csrf, only=None, embedded=False):
                 out.append(
                     f"<p>{v['role']} · {v['vote'] or 'venter'} · {h(v['reason'] or '')}</p>"
                 )
+                if v["acceptance"]:
+                    out.append(f"<p>Akseptansekriterium · {h(v['acceptance'])}</p>")
             version = t["version"] or ""
             if t["attempt"]:
                 n, used, better = db.execute(

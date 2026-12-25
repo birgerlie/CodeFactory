@@ -12,7 +12,6 @@ import httpx
 import jwt
 from starlette.responses import JSONResponse
 
-import buildqueue
 import factory as f
 import outreach
 import pilotgate
@@ -70,6 +69,10 @@ def footprint():
         "overview.py",
         "outreach.py",
         "factory.py",
+        "mcp_server.py",
+        "buildqueue.py",
+        "autodev.py",
+        "viewspec.py",
     ):
         digest.update(
             hashlib.sha256(Path(__file__).with_name(name).read_bytes()).digest()
@@ -82,20 +85,27 @@ def activate(db, sha, run):
         raise ValueError()
     db.execute("BEGIN IMMEDIATE")
     flow.init(db)
-    r = flow.get(db, RELEASE["request_id"])
-    if (r["project"], r["feature"], r["task"], r["user_key"], r["segment"]) != (
+    request = flow.get(db, RELEASE["request_id"])
+    if (
+        request["project"],
+        request["feature"],
+        request["task"],
+        request["user_key"],
+        request["segment"],
+    ) != (
         PROJECT,
         RELEASE["feature"],
         RELEASE["task"],
         *identity(),
-    ) or r["feature"] != FEATURE:
+    ) or request["feature"] != FEATURE:
         raise ValueError()
-    previous = pilotgate.results(db, r["id"])
+    current_footprint = footprint()
+    previous = pilotgate.results(db, request["id"])
     db.execute(
         "CREATE TABLE IF NOT EXISTS attestations (sha TEXT PRIMARY KEY, attempt INTEGER, footprint TEXT, run TEXT)"
     )
     if previous["attempt"]:
-        if previous["status"] != "active" or r["stage"] not in (
+        if previous["status"] != "active" or request["stage"] not in (
             "pilot",
             "peers",
             "board",
@@ -105,39 +115,23 @@ def activate(db, sha, run):
         attempt = previous["attempt"]
         if not db.execute(
             "SELECT 1 FROM attestations WHERE attempt=? AND footprint=?",
-            (attempt, footprint()),
+            (attempt, current_footprint),
         ).fetchone():
-            import autodev
-
-            if not autodev.compatible(db, attempt, footprint()):
-                return None
+            return None
         db.execute(
             "INSERT OR IGNORE INTO attestations VALUES(?,?,?,?)",
-            (sha, attempt, footprint(), run),
+            (sha, attempt, current_footprint, run),
         )
         return attempt
-    if (
-        r["stage"] != "build"
-        or db.execute(
-            "SELECT 1 FROM pilot_trials WHERE project=? AND feature=? AND paused=0 AND expires_at>?",
-            (PROJECT, FEATURE, int(time.time())),
-        ).fetchone()
-    ):
-        raise ValueError()
-    attempt = pilotgate.arm(db, r["id"], PROJECT, FEATURE, r["user_key"], sha)
-    db.execute(
-        "INSERT INTO participants(attempt,user_key) VALUES(?,?)",
-        (attempt, r["user_key"]),
-    )
-    db.execute(
-        "INSERT INTO attestations VALUES(?,?,?,?)", (sha, attempt, footprint(), run)
-    )
-    buildqueue.done(db, r["id"])
-    flow.move(
+    attempt = flow.start_pilot(
         db,
-        r,
-        "pilot",
+        request,
+        sha,
         f"Kun innsender har tilgang til {sha[:12]}. Åpne en sak på forsiden og vurder om den var enklere å finne. https://github.com/{PROJECT}/actions/runs/{run}",
+    )
+    db.execute(
+        "INSERT INTO attestations VALUES(?,?,?,?)",
+        (sha, attempt, current_footprint, run),
     )
     return attempt
 

@@ -50,6 +50,40 @@ class WebTests(unittest.TestCase):
         self.assertIn("state=", loc)
         self.assertEqual(c.get("/callback?code=123&state=bad").status_code, 403)
 
+    def test_owner_selects_dashboard_source(self):
+        oauth = Mock()
+        oauth.authorize_access_token = AsyncMock(return_value={})
+        user = Mock()
+        user.json.return_value = {"id": 42}
+        oauth.get = AsyncMock(return_value=user)
+        with (
+            patch.object(self.web, "oauth", return_value=oauth),
+            patch.object(self.web, "creds", return_value={"client_id": "test"}),
+        ):
+            self.assertEqual(self.client.get("/callback").status_code, 303)
+        page = self.client.get("/").text
+        self.assertIn('name="expected_source" required', page)
+        form = {
+            "csrf": re.search('name="csrf" value="([^"]+)', page)[1],
+            "nonce": re.search('name="nonce" value="([^"]+)', page)[1],
+            "kind": "develop",
+            "action": "submit",
+            "body": "Vis aktive piloter",
+        }
+        headers = {"Origin": self.web.URL}
+        self.assertNotEqual(
+            self.client.post("/owner", data=form, headers=headers).status_code, 303
+        )
+        response = self.client.post(
+            "/owner", data=form | {"expected_source": "pilots"}, headers=headers
+        )
+        self.assertEqual(response.status_code, 303)
+        with f.database() as db:
+            self.assertEqual(
+                db.execute("SELECT expected_source FROM requests").fetchone()[0],
+                "pilots",
+            )
+
     def test_identity(self):
         self.web.CREDS.write_text("{} ")
         mock = Mock()

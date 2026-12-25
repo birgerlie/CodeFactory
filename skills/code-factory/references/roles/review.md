@@ -8,4 +8,8 @@ Les oppdrag og diff før forfatterens forklaring. Se etter introdusert feil. Opp
 
 Velg etter behov · [Risikobasert testing](../methods/risk.md) · [Definition of Done](../methods/done.md)
 
+[Navn og domenespråk](../engineering/naming.md) · [Kodekvalitet og forenkling](../engineering/quality.md) · [Test og verifisering](../engineering/testing.md)
+
+[Kontroller integrasjonen](../engineering/integration-review.md)
+
 [Stemme og faglig ståsted · Ivar](../people/review/SOUL.md)

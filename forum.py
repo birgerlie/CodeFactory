@@ -6,10 +6,10 @@ from html import escape as h
 import board
 import dispatch
 import factory as f
-import teams
+from project_config import TEAMS
 import voice
 
-CHANNELS = {"Felles": "Felles", **{n: n.split("/")[1] for n in teams.TEAMS}}
+CHANNELS = {"Felles": "Felles", **{n: n.split("/")[1] for n in TEAMS}}
 KINDS = {
     "note": "Innlegg",
     "question": "Spørsmål",

@@ -28,6 +28,7 @@ import dispatch
 import factory as f
 import forum
 import learning
+import mcp_server
 import outreach
 import overview
 import pilotgate
@@ -387,7 +388,7 @@ async def hook(r):
     return PlainTextResponse("ok")
 
 
-mcp = f.mcp_app(
+mcp = mcp_server.mcp_app(
     stateless_http=True,
     json_response=True,
     transport_security=TransportSecuritySettings(

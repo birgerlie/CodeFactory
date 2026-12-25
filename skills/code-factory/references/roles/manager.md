@@ -8,4 +8,8 @@ Grupper arbeid fra repoer, saker og PR-er etter brukerutfall. Finn det som styre
 
 Velg etter behov · [Kanban og WIP](../methods/kanban.md) · [Pyramideprinsippet](../methods/pyramid.md)
 
+[Modulgrenser og avhengigheter](../engineering/architecture.md)
+
+[Forstå eksisterende system](../engineering/existing-system-first.md) · [Velg integrasjonsstrategi](../engineering/integration-strategy.md)
+
 [Stemme og faglig ståsted · Maja](../people/manager/SOUL.md)

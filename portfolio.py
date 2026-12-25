@@ -7,14 +7,15 @@ from html import escape
 
 import httpx
 
+import ci_status
 import factory as f
-import teams
+from project_config import TEAMS
 
 QUERY = (
     "query {viewer{databaseId login} "
     + " ".join(
         f'r{i}:repository(owner:"{name.split("/")[0]}", name:"{name.split("/")[1]}"){{...Details}}'
-        for i, name in enumerate(teams.TEAMS)
+        for i, name in enumerate(TEAMS)
     )
     + """} fragment Details on Repository {nameWithOwner pushedAt isArchived
 issues(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title updatedAt assignees(first:10){nodes{login}} labels(first:10){nodes{name}}}}
@@ -86,7 +87,7 @@ async def refresh(token, owner):
             raise ValueError("GitHub GraphQL error")
         if str(payload["data"]["viewer"]["databaseId"]) != owner:
             raise ValueError("Unexpected GitHub owner")
-        for i, name in enumerate(teams.TEAMS):
+        for i, name in enumerate(TEAMS):
             repo = payload["data"]["r" + str(i)]
             if repo["nameWithOwner"] == name:
                 repos[name] = normalize(repo, payload["data"]["viewer"]["login"])
@@ -94,7 +95,7 @@ async def refresh(token, owner):
             info = await client.get("https://api.github.com/repos/" + name)
             info.raise_for_status()
             repo["branch"] = info.json()["default_branch"]
-        await teams.enrich(client, repos)
+        await ci_status.enrich(client, repos)
     if not repos:
         raise ValueError("Empty GitHub snapshot")
     with f.database() as db:
@@ -144,10 +145,10 @@ def portfolio() -> dict:
         repos = {
             name: dict(json.loads(data), synced=stamp)
             for name, data, stamp in db.execute("SELECT * FROM portfolio")
-            if name in teams.TEAMS
+            if name in TEAMS
         }
         for name, num, raw, _ in db.execute("SELECT * FROM portfolio_events"):
-            if name not in teams.TEAMS:
+            if name not in TEAMS:
                 continue
             x = json.loads(raw)
             repo = repos.setdefault(
@@ -224,7 +225,7 @@ def render():
         if x.get("conflict") and "konflikt" not in why:
             why += " · Konflikt"
         if x["pr"]:
-            why += " · " + teams.badge(x)
+            why += " · " + ci_status.badge(x)
         if x["draft"] and why != "Utkast":
             why = "Utkast · " + why
         return f"""<div class="ghrow"><a href="{url}">{h(name.split("/")[-1])} #{x["number"]} · {h(x["title"])}</a><br><small>{h(why)} · {h(x["updated"][:10])}</small></div>"""
@@ -245,10 +246,10 @@ def render():
         f'<small>Siste fulle hentetid · {h(stamp[:16].replace("T", " "))} UTC · CI for hovedgren og PR-er</small>　<a href="/login">Oppdater fra GitHub</a></section>',
     ]
     html.append("<h2>Team og CI per repo</h2><section>")
-    for name, cfg in teams.TEAMS.items():
+    for name, cfg in TEAMS.items():
         repo = repos.get(name, {})
         html.append(
-            f"""<details><summary>{h(name.split("/")[-1])} · {h(repo.get("branch", ""))} · {h(teams.badge(repo))}</summary><p>{h(cfg["goal"])}</p><b>{h(" + ".join(cfg["roles"]))}</b><p>{h(cfg["work"])}</p><b>Birger</b><p>{h(cfg["owner"])}</p><a href="https://github.com/{h(name)}/actions">Se kjøringer</a></details>"""
+            f"""<details><summary>{h(name.split("/")[-1])} · {h(repo.get("branch", ""))} · {h(ci_status.badge(repo))}</summary><p>{h(cfg["goal"])}</p><b>{h(" + ".join(cfg["roles"]))}</b><p>{h(cfg["work"])}</p><b>Birger</b><p>{h(cfg["owner"])}</p><a href="https://github.com/{h(name)}/actions">Se kjøringer</a></details>"""
         )
     html.append("</section>")
     if missing:

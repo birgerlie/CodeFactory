@@ -10,7 +10,7 @@ from html import escape as h
 from starlette.responses import HTMLResponse
 
 import factory as f
-import teams
+from project_config import TEAMS
 
 # Only the left-hand label and answer options may appear on a shared link.
 PUBLIC = {
@@ -509,7 +509,7 @@ def page(csrf, base):
         name = p.split("/")[1]
         info = learning(p)
         out.append(
-            f'<section id="{name}"><div class="step">INNSIKT</div><h2>{name}</h2><p>{h(teams.TEAMS[p]["goal"])}</p><b>Åpen kanal for dette prosjektet</b><p>Del lenken med testere. Alle med lenken kan svare. Ingen tilgang til interne resultater.</p>'
+            f'<section id="{name}"><div class="step">INNSIKT</div><h2>{name}</h2><p>{h(TEAMS[p]["goal"])}</p><b>Åpen kanal for dette prosjektet</b><p>Del lenken med testere. Alle med lenken kan svare. Ingen tilgang til interne resultater.</p>'
             + link(links[p])
         )
         out.append(

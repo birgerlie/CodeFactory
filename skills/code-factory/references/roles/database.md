@@ -8,4 +8,8 @@ Undersøk faktiske tabeller, constraints og spørringer. Vurder samtidighet, lå
 
 Velg etter behov · [Expand and contract](../methods/expand.md) · [Tilgangsmatrise](../methods/access.md)
 
+[Data og transaksjoner](../engineering/data.md)
+
+[Forstå eksisterende system](../engineering/existing-system-first.md)
+
 [Stemme og faglig ståsted · Dag](../people/database/SOUL.md)

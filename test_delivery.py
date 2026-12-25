@@ -48,6 +48,18 @@ class TestDelivery(unittest.TestCase):
         with f.database() as db:
             return d.activate(db, os.getenv("RAILWAY_GIT_COMMIT_SHA"), "123")
 
+    def test_old_footprint_cannot_authorize_changed_code(self):
+        old = "4d05c912b8281d6d4c38ef467e86cca5c069710ae5d0498f6d954075b207d24d"
+        with patch.object(d, "footprint", return_value=old):
+            self.assertEqual(self.arm(), 1)
+        os.environ["RAILWAY_GIT_COMMIT_SHA"] = "a" * 40
+        self.assertIsNone(self.arm())
+        self.assertEqual(d.panel("c"), "")
+        with f.database() as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM attestations").fetchone()[0], 1
+            )
+
     def test_redeploy_and_stop(self):
         self.assertEqual(d.panel("c"), "")
         self.assertEqual(self.arm(), 1)

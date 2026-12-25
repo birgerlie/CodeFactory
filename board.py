@@ -4,7 +4,8 @@ import json
 from html import escape as h
 
 import factory as f
-import teams
+from build_roles import role_labels
+from project_config import TEAMS
 
 
 def init(db):
@@ -27,9 +28,9 @@ def is_open(step):
 
 def board(project: str = "Felles") -> list[dict]:
     """Latest standup per channel and open followups. Felles includes all five repos."""
-    if project not in (*teams.TEAMS, "Felles"):
+    if project not in (*TEAMS, "Felles"):
         raise ValueError()
-    channels = ["Felles", *(teams.TEAMS if project == "Felles" else [project])]
+    channels = ["Felles", *(TEAMS if project == "Felles" else [project])]
     with f.database() as db:
         init(db)
         rows = []
@@ -100,11 +101,11 @@ def received(db, job):
 
 
 def update(form):
-    from dispatch import MODES
+    labels = role_labels()
 
     role = form["role"]
     event = int(form["event"])
-    if role not in MODES:
+    if role not in labels:
         raise ValueError()
     with f.database() as db:
         init(db)
@@ -122,7 +123,7 @@ def update(form):
              ON CONFLICT(event,role) DO UPDATE SET detail=excluded.detail,received=NULL,completed=NULL,revision=followup.revision+1""",
                 (event, role, text),
             )
-            msg = f"Oppfølging av #{event} til {MODES[role]} · {text}"
+            msg = f"Oppfølging av #{event} til {labels[role]} · {text}"
         elif form["action"] == "complete":
             if not db.execute(
                 "UPDATE followup SET completed=CURRENT_TIMESTAMP WHERE event=? AND role=? AND detail IS NOT NULL AND completed IS NULL AND revision=?",
@@ -130,7 +131,7 @@ def update(form):
             ).rowcount:
                 raise ValueError()
             msg = (
-                f"Birger markerte oppfølging av #{event} for {MODES[role]} som utført."
+                f"Birger markerte oppfølging av #{event} for {labels[role]} som utført."
             )
         else:
             raise ValueError()
@@ -138,7 +139,7 @@ def update(form):
 
 
 def pending():
-    from dispatch import MODES
+    labels = role_labels()
 
     items = [(r, x) for r in board() for x in r["steps"] if is_open(x)]
     out = [
@@ -156,13 +157,13 @@ def pending():
         e = r["id"]
         status = "Mottatt · fortsatt åpen" if x["received"] else "Venter på mottak"
         out.append(
-            f"""<p><strong>{h(x["detail"])}</strong><br><small>{h(r["project"])} · {h(MODES.get(x["role"], x["role"]))} · {status}</small> · <a href="/forum?event={e}#standup-{e}">Vis referat #{e}</a></p>"""
+            f"""<p><strong>{h(x["detail"])}</strong><br><small>{h(r["project"])} · {h(labels.get(x["role"], x["role"]))} · {status}</small> · <a href="/forum?event={e}#standup-{e}">Vis referat #{e}</a></p>"""
         )
     return "".join(out) + "</section>"
 
 
 def render(csrf, selected=None):
-    from dispatch import MODES
+    labels = role_labels()
 
     out = [
         "<section><h2>Standuptavle</h2><p>Siste referat per kanal og tidligere åpne oppgaver. Felles går til alle roller. Repoets referat følger oppdrag i det repoet.</p>"
@@ -184,7 +185,7 @@ def render(csrf, selected=None):
                 else "Venter"
             )
             out.append(
-                f"<p><b>{h(MODES[role])}</b> · {state} · {h(x['detail'] or 'Referat')}</p>"
+                f"<p><b>{h(labels[role])}</b> · {state} · {h(x['detail'] or 'Referat')}</p>"
             )
             if is_open(x):
                 out.append(
@@ -194,7 +195,7 @@ def render(csrf, selected=None):
         out.append(
             form
             + '<select name="role" aria-label="Ansvarlig">'
-            + "".join(f'<option value="{k}">{h(v)}</option>' for k, v in MODES.items())
+            + "".join(f'<option value="{k}">{h(v)}</option>' for k, v in labels.items())
             + '</select><input name="body" required maxlength="350" placeholder="Neste handling"><button name="action" value="assign">Tildel oppfølging</button></form><small>Tildeling starter ingen betalt jobb. Én aktiv oppfølging per rolle og referat.</small></details>'
         )
     return "".join(out) + "</section>"

@@ -8,8 +8,9 @@ from uuid import uuid4
 
 from starlette.responses import JSONResponse
 
+import ci_status
 import factory as f
-import teams
+from project_config import TEAMS
 
 GAME = "https://juleverksted-production.up.railway.app"
 PROJECT = "birgerlie/CodeFactory"
@@ -47,7 +48,7 @@ def observations(project):
 
 def capture(project, kind, note):
     if (
-        project not in teams.TEAMS
+        project not in TEAMS
         or kind not in KINDS
         or not note.strip()
         or len(note) > 900
@@ -127,7 +128,7 @@ def panel(token):
     html = f"""<section><details><summary>Feedback og brukerinnsikt</summary>
     <p>Legg inn et anonymisert notat. Ikke ta med navn, kontaktopplysninger eller sensitive data. Notatet deles med prosjektets agenter.</p>
     <form action="/owner" method="post"><input type="hidden" name="csrf" value="{escape(token)}"><input type="hidden" name="kind" value="research">
-    <select name="project" aria-label="Prosjekt for innsikt">{options({k: k.split("/")[1] for k in teams.TEAMS})}</select>
+    <select name="project" aria-label="Prosjekt for innsikt">{options({k: k.split("/")[1] for k in TEAMS})}</select>
     <select name="source" aria-label="Datakilde">{options(KINDS)}</select>
     <textarea maxlength="900" required name="body" placeholder="Hva prøvde brukeren å gjøre? Hva skjedde? Hvilken hjelp trengtes?"></textarea><button>Lagre observasjon</button></form>
     <h3>Nissens juleverksted · siste 30 dager</h3>
@@ -149,7 +150,7 @@ def brief() -> dict:
 
     repos = portfolio.portfolio()
     output = {}
-    for project in teams.TEAMS:
+    for project in TEAMS:
         repo = repos.get(project, {})
         alerts = [
             {
@@ -161,7 +162,7 @@ def brief() -> dict:
                 "reason": portfolio.advice(x)[1],
                 "updated": x["updated"],
                 "conflict": x["conflict"],
-                "ci": teams.badge(x) if x["pr"] else None,
+                "ci": ci_status.badge(x) if x["pr"] else None,
             }
             for x in repo.get("items", [])
             if portfolio.advice(x)[0] < 5
@@ -186,9 +187,9 @@ def brief() -> dict:
                 }
                 for c in study["cycles"][:6]
             ],
-            "goal": teams.TEAMS[project]["goal"],
+            "goal": TEAMS[project]["goal"],
             "snapshot": repo.get("synced"),
-            "branch": teams.badge(repo),
+            "branch": ci_status.badge(repo),
             "alerts": alerts,
             "open_dissent": len(f.graph(project, mode="dissent")),
             "notes_24h": notes,

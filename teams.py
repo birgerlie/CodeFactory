@@ -1,49 +1,8 @@
-"""One explicit scope for webhooks, dashboard, GitHub queries and MCP."""
-
-import asyncio
-from urllib.parse import quote
-
-import httpx
+"""Project briefs and routing of incoming GitHub events."""
 
 import factory as f
-
-TEAMS = {
-    "birgerlie/BrandInUse": {
-        "goal": "Verifiser metadataflyten og faktisk søkekvalitet før publisering.",
-        "roles": ["design", "frontend", "qa"],
-        "checks": ["npm run typecheck", "npm test", "pilot · npm run check"],
-        "work": "Reproduser CI-feil og mål hvor mange av et avtalt sett bilder som blir funnet. Foreslå regresjonstest.",
-        "owner": "Velg publiseringskonto og godkjenn utrulling.",
-    },
-    "birgerlie/CNE": {
-        "goal": "Gjennomfør en stabil samtale med riktig katalog og én behandling per utsagn.",
-        "roles": ["backend", "qa", "security"],
-        "checks": ["pytest -q tests/test_arc_world.py", "pytest -q"],
-        "work": "Reproduser kontraktbrudd og duplikate kall med syntetiske data. Kontroller avhengige grener mot SiliconDB.",
-        "owner": "Godkjenn databaseovergang, kostnadsgrense og reell brukertest.",
-    },
-    "birgerlie/SiliconDB": {
-        "goal": "Bevar korrekte oppslag og dokumenter ventetid på støttede plattformer.",
-        "roles": ["database", "principal", "qa"],
-        "checks": ["swift test --no-parallel --skip ANNBenchmarkTests"],
-        "work": "Sammenlign Linux-jobber med hovedgrenen og mål ventetid i et isolert miljø. Kontroller kontrakten mot CNE.",
-        "owner": "Velg plattformstøtte og godkjenn endring av lagrede data.",
-    },
-    "birgerlie/Day2": {
-        "goal": "Verifiser Meta-tilkobling og gjenoppretting uten tap av tilgang.",
-        "roles": ["security", "backend", "qa"],
-        "checks": ["uv run ruff check backend scripts e2e ops", "uv run pytest -q"],
-        "work": "Reproduser avhengighetskontrollen og test minste trygge rettelse på begge grener. Bruk simulerte kontoer.",
-        "owner": "Godkjenn ekstern pilot, tilgangsendring og eventuell risikoaksept.",
-    },
-    "birgerlie/CodeFactory": {
-        "goal": "Gi Birger én etterprøvbar prioritering per prosjekt.",
-        "roles": ["manager", "review", "ops"],
-        "checks": ["uv run --locked python -m unittest -v", "cd game && npm test"],
-        "work": "Kontroller prosjektskillet, duplikater, rettigheter og ferske CI-resultater.",
-        "owner": "Bestem hvilke repoer og fullmakter teamene skal ha.",
-    },
-}
+from ci_status import badge as badge, classify, enrich as enrich, fetch as fetch
+from project_config import TEAMS
 
 
 def team(project: str) -> dict:
@@ -63,72 +22,6 @@ def team(project: str) -> dict:
         inbox=project,
         limits="Analyse, isolert test og forslag. Ingen merge, unntak fra tester, ekstern deling eller produksjonsendring.",
     )
-
-
-def classify(jobs, partial=False):
-    bad = [
-        k
-        for k, v in jobs.items()
-        if v in ("failure", "error", "timed_out", "action_required", "startup_failure")
-    ]
-    if bad:
-        return "Feil"
-    if partial:
-        return "Ufullstendig"
-    if any(
-        v in ("pending", "queued", "in_progress", "requested", "waiting", "expected")
-        for v in jobs.values()
-    ):
-        return "Pågår"
-    if any(v not in ("success", "neutral", "skipped") for v in jobs.values()):
-        return "Avbrutt eller ukjent"
-    return "Bestått" if "success" in jobs.values() else "Ingen resultat"
-
-
-async def fetch(client, name, ref, gate):
-    jobs = {}
-    partial = False
-    sha = None
-    async with gate:
-        for path, key in [("check-runs", "check_runs"), ("status", "statuses")]:
-            try:
-                response = await client.get(
-                    f"https://api.github.com/repos/{name}/commits/{quote(sha or ref, safe='')}/{path}?per_page=100"
-                )
-                response.raise_for_status()
-                data = response.json()
-                partial |= data["total_count"] > len(data[key])
-                for row in data[key]:
-                    if path == "status":
-                        sha = data.get("sha") or sha
-                        jobs.setdefault("status · " + row["context"], row["state"])
-                    else:
-                        sha = row["head_sha"]
-                        jobs["check · " + str(row["id"]) + " · " + row["name"]] = (
-                            row.get("conclusion") or row["status"]
-                        )
-            except (httpx.HTTPError, KeyError, ValueError):
-                partial = True
-    return {
-        "state": classify(jobs, partial),
-        "jobs": jobs,
-        "partial": partial,
-        "sha": sha or ref,
-    }
-
-
-async def enrich(client, repos):
-    gate = asyncio.Semaphore(5)
-
-    async def one(name, obj, ref):
-        if ref:
-            obj["ci"] = await fetch(client, name, ref, gate)
-
-    jobs = []
-    for name, repo in repos.items():
-        jobs.append(one(name, repo, repo.get("branch")))
-        jobs.extend(one(name, x, x.get("sha")) for x in repo["items"] if x["pr"])
-    await asyncio.gather(*jobs)
 
 
 def route(project, sha, job, status, url):
@@ -220,17 +113,3 @@ def receive(data):
         import dispatch
 
         dispatch.automatic(name, "qa", "failure:" + sha, f"{job} · {status} · {sha}")
-
-
-def badge(obj):
-    ci = obj.get("ci", {})
-    failed = [
-        name.split(" · ")[-1]
-        for name, status in ci.get("jobs", {}).items()
-        if classify({name: status}) == "Feil"
-    ]
-    return (
-        "CI · "
-        + ci.get("state", "Ukjent")
-        + (" · " + ", ".join(failed[:4]) if failed else "")
-    )

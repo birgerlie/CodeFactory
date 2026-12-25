@@ -96,6 +96,21 @@ class SafetyTest(unittest.TestCase):
         self.e = f.post("Felles", "qa", "all", "start", "standup", "Oppfølging")
         self.form = {"event": self.e, "action": "assign", "role": "qa", "body": "Før"}
 
+    def test_board_role_names_and_scope(self):
+        from html import escape
+
+        screen = board.render("test")
+        self.assertEqual(len(dispatch.MODES), 21)
+        for role, label in dispatch.MODES.items():
+            self.assertIn(f'<option value="{role}">{escape(label)}</option>', screen)
+        for project, config in teams.TEAMS.items():
+            self.assertEqual(board.board(project)[0]["id"], self.e)
+            self.assertTrue(set(config["roles"]).issubset(dispatch.MODES))
+        with self.assertRaises(ValueError):
+            board.update({**self.form, "role": "unknown"})
+        with self.assertRaises(ValueError):
+            board.board("unknown/project")
+
     def test_all_roles_after_new_standup(self):
         for role in dispatch.MODES:
             board.update({**self.form, "role": role, "body": f"Kontroll-{role}-1"})

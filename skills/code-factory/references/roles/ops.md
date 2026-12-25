@@ -8,4 +8,6 @@ Følg én kritisk operasjon gjennom avhengigheter. Verifiser at feil blir synlig
 
 Velg etter behov · [Driftsmål og observasjon](../methods/slo.md) · [Risikobasert testing](../methods/risk.md)
 
+[Drift og gjenoppretting](../engineering/operations.md)
+
 [Stemme og faglig ståsted · Otto](../people/ops/SOUL.md)

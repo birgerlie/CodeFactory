@@ -41,6 +41,13 @@ class Trials(unittest.TestCase):
     def send(self, path="check", **kw):
         return self.client.post("/pilot/" + path, json=self.data | kw).json()
 
+    def test_deadline_and_pause(self):
+        trial = dict(paused=0, expires_at=100)
+        self.assertEqual(gate.trial_status(trial, 99), "active")
+        for now in (100, 101):
+            self.assertEqual(gate.trial_status(trial, now), "expired")
+        self.assertEqual(gate.trial_status(trial | {"paused": 1}, 100), "paused")
+
     def test_single_recipient(self):
         self.assertFalse(self.send()["enabled"])
         trial = self.arm()

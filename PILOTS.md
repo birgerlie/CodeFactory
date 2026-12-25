@@ -34,7 +34,11 @@ Mål åpning fra forsiden ved brukerstyrt navigasjon i samme origin, eller når 
 
 ## Automatisk utvikling av oversikter
 
-Velg **Foreslå en ny oversikt** på forsiden. Kun innlogget eier kan bestille. Denne køen er separat fra eksterne spørreskjemaer. En bestilling reserverer fem kjøringer innenfor den delte dagsgrensen ved første ledige UTC-døgn. Tre roller vurderer nytte og risiko hver for seg. Bare enstemmig bygg med lav risiko går til utvikling. Ved tvil eller teknisk stopp kan eier velge manuell oppfølging i Produktstyret.
+Velg **Foreslå en ny oversikt** på forsiden og velg datakilde. Den lokale utvikleren og serveren sammenligner malen med valget før innlevering. Serveren kontrollerer den også ved aktivering. Eldre uferdige bestillinger uten kilde går til avklaring. Bestill på nytt med valgt kilde. Lever oppdatert `devworker.py`, `viewspec.py` og rollepakken sammen med serverendringen.
+
+Hvert byggekriterium har ID, rolle og tekst i `build_queue` under `acceptance_criteria`. En lang oppgave kan vise bare referansene i hendelsesloggen. Eldre vurderinger uten separat kriterium er merket `legacy` ved ny opprettelse av oppgaven. Historisk avkortet tekst kan ikke rekonstrueres.
+
+Kun innlogget eier kan bestille. Denne køen er separat fra eksterne spørreskjemaer. En bestilling reserverer fem kjøringer innenfor den delte dagsgrensen ved første ledige UTC-døgn. Tre roller vurderer nytte og risiko hver for seg. Bare enstemmig bygg med lav risiko går til utvikling. Ved tvil eller teknisk stopp kan eier velge manuell oppfølging i Produktstyret.
 
 Den lokale tjenesten no.codefactory.pilot ser etter nye bestillinger hvert 75. sekund mens Mac-en er på og brukeren er innlogget. Den bruker lokal ChatGPT-innlogging i Codex og GitHub CLI. Railway har en separat nøkkel CF_DEV_KEY til denne køen. Ingen lokal tilgang deles med modellen. Modellen får kun rollekort, feltkontrakt, bestilling og relevante vurderinger. Den har ingen verktøy. Den uavhengige kontrollen vurderer ferdig kildekode.
 

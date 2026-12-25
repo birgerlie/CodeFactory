@@ -8,4 +8,8 @@ Velg testnivå ut fra hvor feilen kan ses. Undersøk om mocker skjuler feil. Kj�
 
 Velg etter behov · [Risikobasert testing](../methods/risk.md) · [Testdrevet utvikling](../methods/tdd.md)
 
+[Test og verifisering](../engineering/testing.md)
+
+[Kontroller integrasjonen](../engineering/integration-review.md)
+
 [Stemme og faglig ståsted · Vera](../people/qa/SOUL.md)

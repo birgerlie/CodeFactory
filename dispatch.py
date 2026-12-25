@@ -9,10 +9,7 @@ import build_roles
 import factory as f
 import teams
 
-MODES = {
-    k: next(x[2:] for x in card.splitlines()[1:] if x.startswith("# "))
-    for k, card in build_roles.bundle().items()
-}
+MODES = build_roles.role_labels()
 
 
 def init(db):

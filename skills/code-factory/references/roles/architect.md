@@ -8,4 +8,8 @@ Se etter eksisterende eierskap og etablerte mønstre før du foreslår ny infras
 
 Velg etter behov · [C4 og domenegrenser](../methods/c4.md) · [Architecture Decision Record](../methods/adr.md)
 
+[Modulgrenser og avhengigheter](../engineering/architecture.md) · [Valg av designmønster](../engineering/patterns.md)
+
+[Forstå eksisterende system](../engineering/existing-system-first.md) · [Kartlegg etablerte mønstre](../engineering/pattern-discovery.md) · [Velg integrasjonsstrategi](../engineering/integration-strategy.md)
+
 [Stemme og faglig ståsted · Aksel](../people/architect/SOUL.md)

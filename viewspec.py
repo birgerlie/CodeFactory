@@ -128,6 +128,11 @@ def render(code, groups):
     return node(root, {"count": sum(map(len, groups.values()))})
 
 
+def validate_for(code, expected_source):
+    if expected_source not in SOURCES or validate(code) != expected_source:
+        raise ValueError("Malen må bruke valgt datakilde")
+
+
 def validate(code):
     row = {
         "title": "<probe>",

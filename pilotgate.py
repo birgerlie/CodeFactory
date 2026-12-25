@@ -28,6 +28,20 @@ def init(db):
         ON pilot_trials(project,feature) WHERE paused=0""")
 
 
+def trial_status(trial, now):
+    if trial["paused"]:
+        return "paused"
+    return "expired" if trial["expires_at"] <= now else "active"
+
+
+def has_active_trial(db, project, feature):
+    trial = db.execute(
+        "SELECT * FROM pilot_trials WHERE project=? AND feature=? AND paused=0",
+        (project, feature),
+    ).fetchone()
+    return trial is not None and trial_status(trial, time.time()) == "active"
+
+
 def arm(db, request_id, project, feature, user_key, version):
     """Bind a verified build. Replayed deliveries cannot restart a trial."""
     factory.check(str(request_id), project, feature, user_key, version)
@@ -83,13 +97,7 @@ def results(db, request_id):
             "seen": False,
             "outcome": None,
         }
-    state = (
-        "paused"
-        if row["paused"]
-        else "expired"
-        if row["expires_at"] <= time.time()
-        else "active"
-    )
+    state = trial_status(row, time.time())
     return {
         "status": state,
         "attempt": row["attempt"],

@@ -13,24 +13,17 @@ from starlette.responses import JSONResponse
 
 import board
 import buildqueue
-import delivery as d
+import delivery
 import dispatch
 import factory as f
 import pilotgate
 import requestflow as flow
 import viewspec
+from project_config import TEAMS
 
 ROLES = ("feedback", "research", "product")
 FEATURE = "dashboard-view"
-PHASES = {
-    "queued": "Venter på lokal agent",
-    "review": "Tre uavhengige vurderinger",
-    "coding": "Utvikling og separat kodegjennomgang",
-    "ci": "Venter på GitHub CI",
-    "held": "Trenger avklaring",
-    "live": "Levert",
-    "rejected": "Avvist",
-}
+PHASES = flow.VIEW_PHASES
 
 
 def init(db):
@@ -43,7 +36,9 @@ def init(db):
     )
 
 
-def submit(db, text, nonce):
+def submit(db, text, nonce, expected_source):
+    if expected_source not in viewspec.SOURCES:
+        raise ValueError("Velg datakilde")
     f.check(text)
     if len(text) > 600 or not re.fullmatch("[a-f0-9]{32}", nonce):
         raise ValueError()
@@ -52,29 +47,45 @@ def submit(db, text, nonce):
         "SELECT 1 FROM auto_views WHERE phase IN ('queued','review','coding','ci')"
     ).fetchone():
         raise ValueError("Én bestilling om gangen")
-    if db.execute(
-        "SELECT 1 FROM pilot_trials WHERE feature=? AND project=? AND paused=0 AND expires_at>?",
-        (FEATURE, d.PROJECT, int(time.time())),
-    ).fetchone():
+    if pilotgate.has_active_trial(db, delivery.PROJECT, FEATURE):
         raise ValueError("Aktiv pilot")
-    i = flow.submit(
-        db, d.PROJECT, FEATURE, text, "auto:" + nonce, *d.identity(), local=True
+    request_id = flow.submit(
+        db,
+        delivery.PROJECT,
+        FEATURE,
+        text,
+        "auto:" + nonce,
+        *delivery.identity(),
+        local=True,
     )
-    db.execute("INSERT OR IGNORE INTO auto_views(id,phase) VALUES(?,'queued')", (i,))
-    return i
-
-
-def hold(db, i, why):
-    r = flow.get(db, i)
     db.execute(
-        "UPDATE auto_views SET phase='held',token=NULL,reason=? WHERE id=?", (why, i)
+        "UPDATE requests SET expected_source=? WHERE id=? AND expected_source IS NULL",
+        (expected_source, request_id),
     )
-    if r["stage"] == "build":
-        buildqueue.done(db, i)
-    flow.move(db, r, "ask", why + " Vurder manuell utvikling eller avvisning.")
+    db.execute(
+        "INSERT OR IGNORE INTO auto_views(id,phase) VALUES(?,'queued')", (request_id,)
+    )
+    return request_id
+
+
+def hold(db, request_id, why):
+    request = flow.get(db, request_id)
+    db.execute(
+        "UPDATE auto_views SET phase='held',token=NULL,reason=? WHERE id=?",
+        (why, request_id),
+    )
+    if request["stage"] == "build":
+        buildqueue.done(db, request_id)
+    flow.move(db, request, "ask", why + " Vurder manuell utvikling eller avvisning.")
 
 
 def expire(db):
+    # Orders created before source selection need a new explicit choice.
+    for row in db.execute(
+        """SELECT a.id FROM auto_views a JOIN requests r ON a.id=r.id
+        WHERE a.phase IN ('queued','review','coding','ci') AND r.expected_source IS NULL"""
+    ).fetchall():
+        hold(db, row["id"], "Mangler valgt datakilde. Bestill visningen på nytt.")
     for x in db.execute(
         "SELECT id FROM auto_views WHERE phase IN ('review','coding','ci') AND expires<=?",
         (int(time.time()),),
@@ -88,11 +99,11 @@ def claim(db):
     expire(db)
     now = int(time.time())
     db.execute("INSERT OR REPLACE INTO dev_status VALUES(1,?)", (now,))
-    r = db.execute(
+    request = db.execute(
         "SELECT r.* FROM requests r JOIN auto_views a ON a.id=r.id WHERE a.phase='queued' AND r.stage='waiting' ORDER BY r.id LIMIT 1"
     ).fetchone()
     if (
-        not r
+        not request
         or db.execute(
             "SELECT count(*) FROM triggers WHERE date(created)=date('now')"
         ).fetchone()[0]
@@ -100,117 +111,130 @@ def claim(db):
         return {}
     token = secrets.token_hex(24)
     for n in range(5):
-        db.execute("INSERT INTO triggers(event) VALUES(?)", (f"dev:{r['id']}:{n}",))
+        db.execute(
+            "INSERT INTO triggers(event) VALUES(?)", (f"dev:{request['id']}:{n}",)
+        )
     db.execute(
         "UPDATE auto_views SET phase='review',token=?,expires=? WHERE id=?",
-        (token, now + 1800, r["id"]),
+        (token, now + 1800, request["id"]),
     )
-    db.execute("UPDATE requests SET stage='review' WHERE id=?", (r["id"],))
+    db.execute("UPDATE requests SET stage='review' WHERE id=?", (request["id"],))
     return {
-        "id": r["id"],
+        "id": request["id"],
         "token": token,
-        "body": r["body"],
+        "body": request["body"],
+        "expected_source": request["expected_source"],
         "base": os.environ["RAILWAY_GIT_COMMIT_SHA"],
     }
 
 
-def update(db, a):
+def update(db, payload):
     init(db)
     expire(db)
-    i = a["id"]
-    v = db.execute(
+    request_id = payload["id"]
+    candidate = db.execute(
         "SELECT * FROM auto_views WHERE id=? AND token=? AND phase IN ('review','coding','ci')",
-        (i, a["token"]),
+        (request_id, payload["token"]),
     ).fetchone()
-    if not v:
+    if not candidate:
         raise ValueError()
-    if a["op"] == "fail":
-        hold(db, i, "Agenten stoppet. " + a.get("why", "")[:250])
+    if payload["op"] == "fail":
+        hold(db, request_id, "Agenten stoppet. " + payload.get("why", "")[:250])
         return {}
-    if v["phase"] == "review" and a["op"] == "votes":
+    if candidate["phase"] == "review" and payload["op"] == "votes":
         for role in ROLES:
-            job = db.execute(
+            job_id = db.execute(
                 "INSERT INTO codex_jobs(project,mode,focus,state,used,result) VALUES(?,?,?,'ferdig','ChatGPT',?)",
-                (d.PROJECT, role, f"Lokal vurdering #{i}", a["votes"][role][:2000]),
+                (
+                    delivery.PROJECT,
+                    role,
+                    f"Lokal vurdering #{request_id}",
+                    payload["votes"][role][:2000],
+                ),
             ).lastrowid
             db.execute(
-                "INSERT INTO assessments(job,req,role) VALUES(?,?,?)", (job, i, role)
+                "INSERT INTO assessments(job,req,role) VALUES(?,?,?)",
+                (job_id, request_id, role),
             )
         for row in db.execute(
-            "SELECT job,role FROM assessments WHERE req=?", (i,)
+            "SELECT job,role FROM assessments WHERE req=?", (request_id,)
         ).fetchall():
-            flow.evaluate(db, row["job"], a["votes"][row["role"]], True)
-        stage = flow.get(db, i)["stage"]
+            flow.evaluate(db, row["job"], payload["votes"][row["role"]], True)
+        stage = flow.get(db, request_id)["stage"]
         phase = {"build": "coding", "reject": "rejected", "ask": "held"}[stage]
         db.execute(
             "UPDATE auto_views SET phase=?,token=? WHERE id=?",
-            (phase, a["token"] if phase == "coding" else None, i),
+            (phase, payload["token"] if phase == "coding" else None, request_id),
         )
         return {"build": phase == "coding"}
-    if v["phase"] == "coding" and a["op"] == "candidate":
+    if candidate["phase"] == "coding" and payload["op"] == "candidate":
         if (
-            a["base"] != os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or not re.fullmatch("[a-f0-9]{40}", a["sha"])
-            or a["review"]["approve"] is not True
+            payload["base"] != os.getenv("RAILWAY_GIT_COMMIT_SHA")
+            or not re.fullmatch("[a-f0-9]{40}", payload["sha"])
+            or payload["review"]["approve"] is not True
         ):
             raise ValueError()
-        viewspec.validate(a["source"])
-        reason = a["review"]["reason"]
+        viewspec.validate_for(
+            payload["source"], flow.get(db, request_id)["expected_source"]
+        )
+        reason = payload["review"]["reason"]
         f.check(reason)
         db.execute(
             "UPDATE auto_views SET phase='ci',source=?,sha=?,base=?,reason=? WHERE id=?",
-            (a["source"], a["sha"], a["base"], reason[:300], i),
+            (
+                payload["source"],
+                payload["sha"],
+                payload["base"],
+                reason[:300],
+                request_id,
+            ),
         )
         flow.notice(
             db,
-            flow.get(db, i),
+            flow.get(db, request_id),
             "Uavhengig gjennomgang godkjent. " + reason[:300] + " Venter på CI.",
         )
-        return {"branch": f"cf-pilot/{i}"}
+        return {"branch": f"cf-pilot/{request_id}"}
     raise ValueError()
 
 
 def activate(db, claims, source):
     init(db)
-    i = int(claims["ref"].split("/")[-1])
-    v = db.execute(
+    request_id = int(claims["ref"].split("/")[-1])
+    candidate = db.execute(
         "SELECT * FROM auto_views WHERE id=? AND sha=? AND source=?",
-        (i, claims["sha"], source),
+        (request_id, claims["sha"], source),
     ).fetchone()
-    if not v or v["base"] != os.getenv("RAILWAY_GIT_COMMIT_SHA"):
+    if not candidate or candidate["base"] != os.getenv("RAILWAY_GIT_COMMIT_SHA"):
         raise ValueError()
-    if v["phase"] == "live":
+    if candidate["phase"] == "live":
         return
-    if v["phase"] != "ci" or v["expires"] <= time.time():
+    if candidate["phase"] != "ci" or candidate["expires"] <= time.time():
         raise ValueError()
-    r = flow.get(db, i)
-    if (r["project"], r["feature"], r["user_key"], r["segment"], r["stage"]) != (
-        d.PROJECT,
+    request = flow.get(db, request_id)
+    if (
+        request["project"],
+        request["feature"],
+        request["user_key"],
+        request["segment"],
+        request["stage"],
+    ) != (
+        delivery.PROJECT,
         FEATURE,
-        *d.identity(),
+        *delivery.identity(),
         "build",
     ):
         raise ValueError()
-    if db.execute(
-        "SELECT 1 FROM pilot_trials WHERE project=? AND feature=? AND paused=0 AND expires_at>?",
-        (d.PROJECT, FEATURE, int(time.time())),
-    ).fetchone():
-        raise ValueError()
-    viewspec.validate(source)
-    t = pilotgate.arm(db, i, d.PROJECT, FEATURE, r["user_key"], v["sha"])
-    db.execute(
-        "INSERT INTO participants(attempt,user_key) VALUES(?,?)", (t, r["user_key"])
+    viewspec.validate_for(source, request["expected_source"])
+    flow.start_pilot(
+        db,
+        request,
+        candidate["sha"],
+        f"Ny visning levert til innsender. https://github.com/{delivery.PROJECT}/actions/runs/{claims['run_id']}",
     )
     db.execute(
         "UPDATE auto_views SET phase='live',run=?,token=NULL WHERE id=?",
-        (claims["run_id"], i),
-    )
-    buildqueue.done(db, i)
-    flow.move(
-        db,
-        r,
-        "pilot",
-        f"Ny visning levert til innsender. https://github.com/{d.PROJECT}/actions/runs/{claims['run_id']}",
+        (claims["run_id"], request_id),
     )
 
 
@@ -232,15 +256,15 @@ async def endpoint(req):
                 raise ValueError()
             async with httpx.AsyncClient(timeout=5) as client:
                 keys = (
-                    (await client.get(d.ISS + "/.well-known/jwks"))
+                    (await client.get(delivery.ISS + "/.well-known/jwks"))
                     .raise_for_status()
                     .json()["keys"]
                 )
-            claims = d.verify(
+            claims = delivery.verify(
                 token,
                 keys,
                 ref=ref,
-                audience=d.AUD.replace("/pilot/deploy", "/develop/ci"),
+                audience=delivery.AUD.replace("/pilot/deploy", "/develop/ci"),
             )
             with f.database() as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -309,10 +333,9 @@ def groups(db, source):
                 )
     elif source == "ci":
         import portfolio
-        import teams
 
         for p, r in portfolio.portfolio().items():
-            if p in teams.TEAMS and (r.get("ci") or {}).get("state") == "Feil":
+            if p in TEAMS and (r.get("ci") or {}).get("state") == "Feil":
                 add(
                     p,
                     p.split("/")[-1],
@@ -324,10 +347,12 @@ def groups(db, source):
 
 
 def live(db):
-    return db.execute(
-        """SELECT t.*,a.source,p.used,p.outcome AS answer FROM auto_views a JOIN pilot_trials t ON a.sha=t.version AND t.request_id=a.id JOIN participants p ON p.attempt=t.attempt AND p.user_key=t.user_key WHERE t.project=? AND t.feature=? AND t.user_key=? AND t.paused=0 AND t.expires_at>? AND a.phase='live'""",
-        (d.PROJECT, FEATURE, d.identity()[0], int(time.time())),
+    trial = db.execute(
+        """SELECT t.*,a.source,p.used,p.outcome AS answer FROM auto_views a JOIN pilot_trials t ON a.sha=t.version AND t.request_id=a.id JOIN participants p ON p.attempt=t.attempt AND p.user_key=t.user_key WHERE t.project=? AND t.feature=? AND t.user_key=? AND t.paused=0 AND a.phase='live'""",
+        (delivery.PROJECT, FEATURE, delivery.identity()[0]),
     ).fetchone()
+    if trial and pilotgate.trial_status(trial, time.time()) == "active":
+        return trial
 
 
 def action(form):
@@ -337,23 +362,29 @@ def action(form):
         expire(db)
         if form["action"] == "submit":
             return "/requests#request-" + str(
-                submit(db, form["body"].strip(), form["nonce"])
+                submit(
+                    db, form["body"].strip(), form["nonce"], form.get("expected_source")
+                )
             )
         t = live(db)
         if not t or form["attempt"] != str(t["attempt"]):
             raise ValueError()
         payload = {"attempt": t["attempt"]}
         if form["action"] == "open":
-            if not flow.gate(db, t, *d.identity(), "used", payload):
+            if not flow.gate(db, t, *delivery.identity(), "used", payload):
                 raise ValueError()
         else:
             if form["action"] not in ("better", "same", "worse") or not flow.gate(
-                db, t, *d.identity(), "feedback", payload | {"outcome": form["action"]}
+                db,
+                t,
+                *delivery.identity(),
+                "feedback",
+                payload | {"outcome": form["action"]},
             ):
                 raise ValueError()
             f.record(
                 db,
-                d.PROJECT,
+                delivery.PROJECT,
                 "Pilot #" + t["request_id"],
                 "pilot",
                 "all",
@@ -405,7 +436,7 @@ def panel(csrf):
                 out.append(f"<p>#{v['id']} · {PHASES[v['phase']]}</p>")
             else:
                 out.append(
-                    f'<details><summary>Foreslå en ny oversikt</summary>{prefix}<input type="hidden" name="nonce" value="{secrets.token_hex(16)}"><p>Standup, aktive piloter eller røde CI-sjekker. Unngå persondata og hemmeligheter. Sender behovet til Codex for vurdering og automatisk utvikling.</p><textarea required maxlength="600" aria-label="Behov" name="body"></textarea><button name="action" value="submit">Vurder og bygg</button></form></details>'
+                    f'<details><summary>Foreslå en ny oversikt</summary>{prefix}<input type="hidden" name="nonce" value="{secrets.token_hex(16)}"><label>Datakilde <select name="expected_source" required><option value="">Velg datakilde</option><option value="standup">Åpne standupoppgaver</option><option value="pilots">Aktive piloter</option><option value="ci">Røde CI-sjekker</option></select></label><p>Unngå persondata og hemmeligheter. Sender behovet til Codex for vurdering og automatisk utvikling.</p><textarea required maxlength="600" aria-label="Behov" name="body"></textarea><button name="action" value="submit">Vurder og bygg</button></form></details>'
                 )
         online = db.execute(
             "SELECT 1 FROM dev_status WHERE seen>?", (time.time() - 300,)
@@ -416,20 +447,3 @@ def panel(csrf):
             + ' · Inntil én ny visning per UTC-døgn · <a href="/requests">Følg sakene</a></small></section>'
         )
         return "".join(out)
-
-
-def compatible(db, attempt, current):
-    # Exact one-time migration of the existing owner inbox, with a new CI attestation.
-    return (
-        current == "4d05c912b8281d6d4c38ef467e86cca5c069710ae5d0498f6d954075b207d24d"
-        and bool(
-            db.execute(
-                "SELECT 1 FROM attestations WHERE attempt=? AND sha=? AND footprint=?",
-                (
-                    attempt,
-                    "0e87308b89a65433143728c463d17aef8e5953c1",
-                    "32e2e22a3d804a8a7bdc989deea834d1f363fabe4ff12db8bf315acb90683ea2",
-                ),
-            ).fetchone()
-        )
-    )

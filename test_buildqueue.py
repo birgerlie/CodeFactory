@@ -53,6 +53,26 @@ class TestBuildQueue(unittest.TestCase):
                 self.assertNotIn("user_key", job)
                 self.assertIn("fullmakt", job["body"])
 
+    def test_oversized_criteria_survive_replay(self):
+        criteria = [
+            {"id": f"assessment:{i}", "role": role, "text": role * 800}
+            for i, role in enumerate(("research", "feedback", "product"))
+        ]
+        with f.database() as db:
+            task = b.enqueue(db, 1, self.repo, "Test", "Kort", criteria=criteria)
+            self.assertEqual(self.queue(db), task)
+        for job in b.build_queue(self.repo):
+            self.assertEqual(job["acceptance_criteria"], criteria)
+            self.assertIn("build_queue", job["body"])
+
+    def test_old_assignment_is_preserved(self):
+        with f.database() as db:
+            task = self.queue(db)
+            db.execute("ALTER TABLE build_assignments DROP COLUMN criteria")
+        job = b.build_queue(self.repo)[0]
+        self.assertEqual(job["task_id"], task)
+        self.assertEqual(job["acceptance_criteria"], [])
+
     def test_transaction(self):
         with self.assertRaises(RuntimeError), f.database() as db:
             self.queue(db)

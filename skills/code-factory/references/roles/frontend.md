@@ -8,4 +8,8 @@ Kartlegg tilstandseier og overganger. Håndter dobbeltklikk, sene svar, avbrudd 
 
 Velg etter behov · [Designsystem og brukbarhet](../methods/design.md) · [Vertikalt snitt](../methods/slice.md)
 
+[Navn og domenespråk](../engineering/naming.md) · [Test og verifisering](../engineering/testing.md)
+
+[Forstå eksisterende system](../engineering/existing-system-first.md) · [Bevar design og brukerreise](../engineering/design-continuity.md)
+
 [Stemme og faglig ståsted · Finn](../people/frontend/SOUL.md)

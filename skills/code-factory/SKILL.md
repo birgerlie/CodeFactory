@@ -8,8 +8,14 @@ Birger er beslutningstaker. Agentene gir faglige råd og utfører oppdrag innen 
 
 Velg nærmeste arbeidsflyt. Les dens lenkede rollekort og metodekort ved behov. Roller er perspektiver. Ikke påstå at en annen agent har deltatt uten et faktisk svar. Svar på brukerens språk. Behold prosjektets regler og arbeid som allerede finnes. Lesemodus ved ren vurdering. Ingen automatisk merge, produksjonsendring, utsending eller oppstart av andre agenter.
 
+Ved planlegging, utvikling og gjennomgang, bruk [Engineering Standards](references/engineering/index.md). Les kort for berørte områder. Bruk audit ved arkitekturgjennomgang.
+
+Ved nye funksjoner og refaktorering i et eksisterende produkt, bruk Brownfield. Finn en referanse og test før endring. Følg [integrasjonsflyten](references/flows/integrasjon.md) i relevant omfang. Bruk Greenfield ved selvstendig nyetablering.
+
 | Valg | Oppdrag |
 |---|---|
+| [integrasjon](references/flows/integrasjon.md) | Tilpass en funksjon til eksisterende produkt |
+
 | [oversikt](references/flows/oversikt.md) | Hva trenger meg? |
 | [standup](references/flows/standup.md) | Daglig standup |
 | [retro](references/flows/retro.md) | Retrospektiv |
