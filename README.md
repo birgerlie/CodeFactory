@@ -170,6 +170,26 @@ Velg repo, rolle, tema og leverandør på forsiden. I forumet kan du invitere sa
 
 Tabellen `codex_jobs` beholder navnet av hensyn til eksisterende data og pilotintegrasjoner. Kolonnen `provider` styrer fordeling og kvittering. Eldre rader, automatiske analyser og pilotvurderinger bruker fortsatt Codex. En køplass bytter aldri leverandør automatisk. Før tilbakeføring til eldre serverkode må Claude-køen være tom og Claude-kjøreren stoppet.
 
+### Testbibliotek
+
+Velg **Testbibliotek · cf-v1** på forsiden. En enkelt serie med low, medium eller high sender 15 oppdrag. Alle nivåer sender 45. Bruk dette for å sammenligne Opus, Fable og Astra på identiske syntetiske oppgaver. Kjøringene bruker abonnementskvote. Ingen serie starter automatisk.
+
+[Oppgavetekster](runner/suite_v1.py) · [Poengregler](benchmarks/grading.py) · [Tester og referansesvar](test_benchmarks.py)
+
+| Oppgave | Hva får poeng? |
+| --- | --- |
+| SQL | Ti datasett med blant annet nye forsøk, lik rang og tomme prosjekter. Kun lesing i separat prosess mot en syntetisk minnedatabase. |
+| Python-gjennomgang | Ti klassifiseringer og fem mulige feil vist med ett felles moteksempel. |
+| Testdesign | Antall av ti prisfeil som avsløres med inntil seks korrekte testvektorer. |
+| Feilsøking i kø | 16 tildelinger, ti kvitteringer og sluttkø etter tidsavbrudd. |
+| Refaktorering | Gyldig rekkefølge kreves. Ett poeng for gyldighet, ett for korrekt oppgitt pris og åtte terskler ned til optimal kostnad 17. |
+
+Hver oppgave gir 0–100 poeng. Ugyldig svarformat gir 0. Tekniske feil, ulik oppgavetekst, avvikende modell eller manglende målinger utelater hele oppgaven fra sammenligningen. Se detaljer for enkeltsvar. Inn og ut summeres uten dobbelttelling av cache eller resonnering. Tid er summen av målt kjørertid uten kø. Samme nivånavn kan gi ulik beregningsinnsats hos leverandørene.
+
+Kjørerne godtar bare kjente oppgaver fra samme versjon og sender ingen tidligere svar, prosjekthistorikk eller fasit til modellene. Vanlige oppdrag får prioritet. Resultatene inngår i samlet forbruk og holdes utenfor innboks og rollevalg basert på nyttevurderinger. Stopp avslutter ventende prøver. Påbegynte forsøk får gå ferdig. Visningen viser de tre siste seriene.
+
+Ved endring av oppgaver eller fasit, opprett en ny versjon. Kjør `uv run --locked python -m unittest -v test_benchmarks` lokalt uten modellkall. Rull ut både kjørere og nettapp fra samme revisjon. Ta med `runner/suite_v1.py` i begge kjørerpakker.
+
 ### Modellvalg og forbruk
 
 Åpne **Modellvalg og forbruk** på forsiden. Velg repo, én rolle og modell. Valgene bygger på en godkjent liste og siste livstegn fra kjørerne. Modellkatalogen fornyes hvert kvarter. Tilgang kan fortsatt stoppe på kvote eller abonnementsvilkår. Eksisterende teamoppdrag og piloter følger sine tidligere valg.

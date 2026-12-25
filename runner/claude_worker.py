@@ -83,6 +83,7 @@ def cycle():
     chat = signed_in()
     job = worker.rpc(
         op="claim",
+        suite=worker.suite_v1.signature(),
         provider="claude",
         chat=chat,
         api=False,
@@ -119,6 +120,7 @@ def cycle():
         metrics=worker.metrics(job, start),
     )
     print("job", job["id"], "finished", ok)
+    return bool(job.get("exercise"))
 
 
 if __name__ == "__main__":
@@ -127,7 +129,9 @@ if __name__ == "__main__":
     print("Claude worker ready", len(worker.ROLES), "roles")
     while True:
         try:
-            cycle()
+            if cycle():
+                time.sleep(1)
+                continue
         except Exception as ex:  # noqa: BLE001
             print("worker retry", type(ex).__name__)
         time.sleep(20)

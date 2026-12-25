@@ -10,6 +10,8 @@ import build_roles
 import factory as f
 import model_management as models
 import teams
+from benchmarks import library as benchmarks
+from benchmarks import view as benchmark_view
 
 MODES = build_roles.role_labels()
 # Stable IDs preserve the original Codex capability row and historical jobs.
@@ -49,10 +51,12 @@ def init(db):
         ("discussion", "TEXT"),
         ("provider", "TEXT NOT NULL DEFAULT 'codex'"),
         *models.COLUMNS,
+        *benchmarks.COLUMNS,
     ]:
         if key not in columns:
             db.execute(f"ALTER TABLE codex_jobs ADD COLUMN {key} {definition}")
     models.init(db)
+    benchmarks.init(db)
     db.execute(
         "CREATE TABLE IF NOT EXISTS capabilities (id INTEGER PRIMARY KEY,chat INTEGER,api INTEGER,seen TEXT)"
     )
@@ -94,6 +98,12 @@ def automatic(project, role, event, focus):
 def request(
     project, mode, focus="", preference="auto", discussion=None, provider="codex"
 ):
+    if preference.startswith("bench/"):
+        if mode != "qa" or discussion:
+            raise ValueError("Ugyldig test")
+        with f.database() as db:
+            init(db)
+            return benchmarks.schedule(db, project, preference, models.available(db))
     if preference.startswith(("model/", "rate/")):
         if project not in teams.TEAMS or mode not in MODES or discussion:
             raise ValueError("Velg en enkeltrolle")
@@ -123,7 +133,7 @@ def request(
         init(db)
         return db.execute(
             """INSERT INTO codex_jobs(project,mode,focus,preference,discussion,provider)
-         SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND provider=? AND state IN ('venter','kjører'))""",
+         SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND provider=? AND series IS NULL AND state IN ('venter','kjører'))""",
             (
                 project,
                 mode,
@@ -138,7 +148,7 @@ def request(
         ).rowcount
 
 
-def claim(chat=True, api=False, provider="codex", catalog=None):
+def claim(chat=True, api=False, provider="codex", catalog=None, suite=None):
     if provider not in PROVIDERS or (provider != "codex" and api):
         raise ValueError("Ugyldig leverandør")
     with f.database() as db:
@@ -148,6 +158,7 @@ def claim(chat=True, api=False, provider="codex", catalog=None):
             (PROVIDERS[provider][0], int(chat), int(api)),
         )
         advertised = models.heartbeat(db, provider, catalog, chat)
+        compatible = benchmarks.heartbeat(db, provider, suite)
         # Existing automatic pilot reviews are explicitly tied to Codex.
         if provider == "codex":
             if not (chat or api):
@@ -161,13 +172,20 @@ def claim(chat=True, api=False, provider="codex", catalog=None):
             return {}
         row = db.execute(
             """UPDATE codex_jobs SET state='kjører',started=CURRENT_TIMESTAMP,ticket=?
-        WHERE id=(SELECT min(id) FROM codex_jobs WHERE state='venter' AND provider=? AND (preference='auto' OR ?=1)
+        WHERE id=(SELECT id FROM codex_jobs WHERE (series IS NULL OR ?=1) AND state='venter' AND provider=? AND (preference='auto' OR ?=1)
             AND (model IS NULL OR EXISTS (
                 SELECT 1 FROM json_each(?) catalog WHERE catalog.key=codex_jobs.model
                 AND effort IN (SELECT value FROM json_each(catalog.value))
-                AND (fast=0 OR 'fast' IN (SELECT value FROM json_each(catalog.value))))))
-        RETURNING id,project,mode,ticket,focus,preference,discussion,provider,model,effort,fast,batch""",
-            (secrets.token_urlsafe(32), provider, int(api), json.dumps(advertised)),
+                AND (fast=0 OR 'fast' IN (SELECT value FROM json_each(catalog.value)))))
+            ORDER BY (series IS NOT NULL),id LIMIT 1)
+        RETURNING id,project,mode,ticket,focus,preference,discussion,provider,model,effort,fast,batch,exercise""",
+            (
+                secrets.token_urlsafe(32),
+                compatible,
+                provider,
+                int(api),
+                json.dumps(advertised),
+            ),
         ).fetchone()
         return dict(row) if row else {}
 
@@ -201,7 +219,7 @@ def finish(job, ticket, body, ok, used="ukjent", provider="codex", metrics=None)
             )
         row = db.execute(
             """UPDATE codex_jobs SET metrics=?,result=?,state=?,ticket=NULL,used=?
-        WHERE id=? AND ticket=? AND provider=? AND state='kjører' RETURNING project,mode,discussion,focus""",
+        WHERE id=? AND ticket=? AND provider=? AND state='kjører' RETURNING project,mode,discussion,focus,exercise""",
             (
                 json.dumps(measured),
                 body,
@@ -214,6 +232,14 @@ def finish(job, ticket, body, ok, used="ukjent", provider="codex", metrics=None)
         ).fetchone()
         import requestflow
 
+        if row and row["exercise"]:
+            if ok:
+                verdict = benchmarks.assess(row["exercise"], body, measured)
+                db.execute(
+                    "UPDATE codex_jobs SET verdict=? WHERE id=?",
+                    (json.dumps(verdict), job),
+                )
+            return
         if row and requestflow.evaluate(db, job, body, ok):
             return
         if ok and row:
@@ -246,11 +272,12 @@ def panel(csrf):
             "SELECT 1 FROM switches WHERE key='auto' AND enabled=0"
         ).fetchone()
         jobs = db.execute(
-            "SELECT * FROM codex_jobs ORDER BY id DESC LIMIT 8"
+            "SELECT * FROM codex_jobs WHERE series IS NULL ORDER BY id DESC LIMIT 8"
         ).fetchall()
         comparisons = {
             j["batch"]: models.comparison(db, j["batch"]) for j in jobs if j["batch"]
         }
+        trials = benchmark_view.panel(db, csrf, models.available(db))
         management = models.panel(
             db,
             csrf,
@@ -304,7 +331,7 @@ def panel(csrf):
     <input name="focus" maxlength="500" placeholder="Hva bør vi undersøke?" aria-label="Tema">
     <select name="preference" aria-label="Tilgang"><option value="auto" {codex_disabled}>Codex · ChatGPT først</option><option value="api" {api_disabled}>Codex · Betalt API direkte</option><option value="claude" {claude_disabled}>Claude · abonnement</option></select>
     <button {disabled}>Kjør oppdrag</button><small> Kun Codex bruker betalt API som reserve ved manglende innlogging og konfigurert nøkkel. Hele teamet bruker én kjøring per rolle.</small></form><form method="post" action="/owner"><input type="hidden" name="csrf" value="{h(csrf)}"><input type="hidden" name="kind" value="toggle"><input type="hidden" name="enabled" value="{int(not auto)}"><button>{"Pause" if auto else "Aktiver"} automatisk Codex-analyse</button> Inntil 5 per UTC-døgn · røde sjekker, nye PR-er og saker</form><small>Lesetilgang · Køen utløper etter én time · <a href="/">Oppdater status</a></small>"""
-    html += management
+    html += management + trials
     for j in jobs:
         batch = (
             (" · " + j["batch"][:8] + " · " + comparisons[j["batch"]])
@@ -345,6 +372,7 @@ async def runner(r):
                 data.get("api") is True,
                 provider,
                 data.get("models"),
+                data.get("suite"),
             )
             if job and job.get("batch"):
                 # Identical inputs. Never include earlier replies or changing project state.

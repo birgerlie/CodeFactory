@@ -96,7 +96,7 @@ def ranked(db, project, role, level, candidates):
     groups = {}
     for row in db.execute(
         """SELECT model,rating,batch,metrics FROM codex_jobs
-            WHERE project=? AND mode=? AND effort=? AND batch IS NOT NULL
+            WHERE project=? AND mode=? AND effort=? AND batch IS NOT NULL AND series IS NULL
             AND state='ferdig' AND rating IS NOT NULL AND fast=0""",
         (project, role, level),
     ):
@@ -127,7 +127,7 @@ def submit(db, project, role, focus, route):
             raise ValueError("Ugyldig vurdering")
         return db.execute(
             """UPDATE codex_jobs SET rating=? WHERE id=? AND project=?
-            AND mode=? AND state='ferdig' AND model IS NOT NULL""",
+            AND mode=? AND state='ferdig' AND model IS NOT NULL AND series IS NULL""",
             (int(level), choice, project, role),
         ).rowcount
     if action != "model" or not focus.strip() or len(focus) > 500:
@@ -161,7 +161,7 @@ def submit(db, project, role, focus, route):
     batch = secrets.token_hex(8) if len(keys) > 1 else None
     for key in keys:
         if db.execute(
-            """SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND model=?
+            """SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND model=? AND series IS NULL
             AND state IN ('venter','kjører')""",
             (project, role, key),
         ).fetchone():

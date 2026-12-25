@@ -10,8 +10,10 @@ from urllib.request import Request, urlopen
 
 if __package__:
     from . import model_runtime as models
+    from . import suite_v1
 else:
     import model_runtime as models
+    import suite_v1
 
 URL = "https://codefactory-production-873ff543.up.railway.app/runner"
 ROLES = json.loads(Path(__file__).with_name("roles.json").read_text())
@@ -76,6 +78,14 @@ def auth_error(stderr):
 def build_prompt(job):
     if job["project"] not in PROJECTS or job["mode"] not in ROLES:
         raise ValueError()
+    if job.get("exercise"):
+        case = job["exercise"]
+        if (
+            job["mode"] != suite_v1.CASES[case][1]
+            or job["project"] != "birgerlie/CodeFactory"
+        ):
+            raise ValueError("Invalid exercise")
+        return suite_v1.prompt(case)
     context = json.dumps(job["context"], ensure_ascii=False)[:24000]
     return (
         """Du arbeider i Code Factory. Svar kort på norsk, høyst 200 ord.
@@ -190,7 +200,13 @@ def metrics(job, start):
 def cycle():
     chat = signed_in()
     api = bool(os.getenv("CODEX_API_KEY", "").strip())
-    job = rpc(op="claim", chat=chat, api=api, models=models.catalog("codex", ENV, chat))
+    job = rpc(
+        op="claim",
+        suite=suite_v1.signature(),
+        chat=chat,
+        api=api,
+        models=models.catalog("codex", ENV, chat),
+    )
     if not job:
         return
     start = time.monotonic()
@@ -205,6 +221,7 @@ def cycle():
         metrics=metrics(job, start),
     )
     print("job", job["id"], "finished", ok, used)
+    return bool(job.get("exercise"))
 
 
 if __name__ == "__main__":
@@ -213,7 +230,9 @@ if __name__ == "__main__":
     print("Worker ready", len(ROLES), "roles")
     while True:
         try:
-            cycle()
+            if cycle():
+                time.sleep(1)
+                continue
         except Exception as ex:  # noqa: BLE001
             print("worker retry", type(ex).__name__)
         time.sleep(20)
