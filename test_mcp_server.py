@@ -32,6 +32,26 @@ class TestRegistration(IsolatedAsyncioTestCase):
                 )
                 self.assertIn("Brownfield", prompt.messages[0].content.text)
 
+    async def test_repository_prompts_use_local_cards(self):
+        app = mcp_server.mcp_app()
+        for name in [
+            "onboard",
+            "understand",
+            "conventions",
+            "patterns",
+            "references",
+            "impact",
+            "consistency",
+            "refresh",
+            "health",
+        ]:
+            prompt = await app.get_prompt("factory", {"workflow": name})
+            self.assertTrue(
+                prompt.messages[0].content.text.endswith(
+                    mcp_server.library("flows/" + name)
+                )
+            )
+
     async def test_bridge_keeps_library_and_catalog_local(self):
         remote = {"url": "https://example.invalid", "token": "synthetic"}
         app = mcp_server.mcp_app(remote)

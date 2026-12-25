@@ -1,6 +1,6 @@
 ---
 name: code-factory
-description: Bruk ved Code Factory, tverrgående prosjektoversikt, agentoverlevering, standup, retro eller koordinering av uferdige leveranser mellom Claude, Codex og Birger.
+description: Bruk ved kartlegging av eksisterende repo, konsekvensanalyse, Code Factory, tverrgående prosjektoversikt, agentoverlevering, standup, retro eller koordinering av uferdige leveranser mellom Claude, Codex og Birger.
 ---
 # Code Factory
 
@@ -12,10 +12,20 @@ Ved planlegging, utvikling og gjennomgang, bruk [Engineering Standards](referenc
 
 Ved nye funksjoner og refaktorering i et eksisterende produkt, bruk Brownfield. Finn en referanse og test før endring. Følg [integrasjonsflyten](references/flows/integrasjon.md) i relevant omfang. Bruk Greenfield ved selvstendig nyetablering.
 
+Les relevant prosjektkunnskap fra `.codefactory/PROJECT.md` eller eksisterende dokumentasjon. Kontroller at referansene fortsatt stemmer. Følg [reglene for lokal historikk](references/repository.md). Lagre bare på bestilling.
+
 | Valg | Oppdrag |
 |---|---|
+| [onboard](references/flows/onboard.md) | Kartlegg et eksisterende repo |
+| [understand](references/flows/understand.md) | Følg en modul eller brukerreise |
+| [conventions](references/flows/conventions.md) | Kartlegg lokale konvensjoner |
+| [patterns](references/flows/patterns.md) | Klassifiser mønstre |
+| [references](references/flows/references.md) | Finn referanseimplementasjoner |
+| [impact](references/flows/impact.md) | Vurder konsekvensene av en endring |
+| [consistency](references/flows/consistency.md) | Kontroller samsvar med arkitekturen |
+| [refresh](references/flows/refresh.md) | Oppdater prosjektkunnskap |
+| [health](references/flows/health.md) | Vurder tilstand og utvikling over tid |
 | [integrasjon](references/flows/integrasjon.md) | Tilpass en funksjon til eksisterende produkt |
-
 | [oversikt](references/flows/oversikt.md) | Hva trenger meg? |
 | [standup](references/flows/standup.md) | Daglig standup |
 | [retro](references/flows/retro.md) | Retrospektiv |

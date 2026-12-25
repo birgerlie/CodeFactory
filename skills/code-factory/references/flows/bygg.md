@@ -11,3 +11,5 @@ Bruk kun berørte lag. Avklar eksempel, tilgang, feilhåndtering og ansvar før 
 **Integrasjon** · [Forstå eksisterende system](../engineering/existing-system-first.md) · [Velg integrasjonsstrategi](../engineering/integration-strategy.md) · [Kontroller integrasjonen](../engineering/integration-review.md)
 
 **Resultat** · Vis endring per lag, faktisk testresultat og gjenværende hull. Ved agentbytte oppgi kontrakt og revisjon.
+
+Kontroller [konsekvenser](impact.md) før endring og [samsvar](consistency.md) etterpå. Ved utdatert prosjektkunnskap bruk [refresh](refresh.md).

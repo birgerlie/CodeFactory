@@ -20,6 +20,26 @@ Kjør `./setup.sh` i en betrodd klone med uv, Git og de aktuelle klientene insta
 
 Direkte bruk uten installasjon fungerer ved å gi agenten [instruksen](skills/code-factory/SKILL.md) og tilgang til de lenkede kortene. Femtrinnsmetoden er inspirert av Lasse Flagstads *Your AI Sales Assistant v2*. Innholdet er tilpasset produktutvikling.
 
+## Start i et eksisterende repo
+
+Bruk `$code-factory onboard` i Codex eller `/code-factory onboard` i Claude Code. Angi én brukerreise. Første gjennomgang er skrivefri. Se [prosjektkartet for Code Factory](.codefactory/PROJECT.md) og [regler for lokal historikk](skills/code-factory/references/repository.md).
+
+- Bruk `understand`, `conventions`, `patterns` og `references` for å finne regelens eier, godkjente unntak og en tilsvarende implementasjon.
+- Bruk `impact` før endring og `consistency` ved gjennomgang. Be om en førprøve og en prøve av feil eller avslag.
+- Be om å lagre kartet i eksisterende dokumentasjon eller `.codefactory/PROJECT.md` og ta et lokalt øyeblikksbilde. Bruk `refresh` ved neste økt og `health` for å følge arkitekturen over tid.
+
+Etter `./setup.sh` kan du kjøre hjelperen fra et betrodd målrepo. Bytt til `~/.claude` ved ren Claude-installasjon.
+
+```sh
+helper="$HOME/.agents/skills/code-factory/scripts/repository.py"
+python3 "$helper" status
+# Etter gjennomgang av alle berørte filer
+python3 "$helper" snapshot
+python3 "$helper" health
+```
+
+`status` leser filendringer. Bare `snapshot` flytter sammenligningsgrunnlaget. `health` skriver en lokal HTML-rapport og viser filstien. Rapport og manifest ligger i arbeidskopiens Git-mappe. Agenten vurderer betydningen av endringer. Filantall alene sier lite om kvalitet.
+
 ## Engineering Standards
 
 [Første arkitekturgjennomgang](docs/architecture-review.md) · [Velg fagkort](skills/code-factory/references/engineering/index.md) · [Gjennomfør arkitekturgjennomgang](skills/code-factory/references/engineering/audit.md)

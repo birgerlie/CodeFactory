@@ -11,3 +11,5 @@ Sammenlign merge-base og oppdatert head med oppdraget. Følg risiko gjennom ber�
 **Integrasjon** · [Kontroller integrasjonen](../engineering/integration-review.md) · [Bevar design og brukerreise](../engineering/design-continuity.md)
 
 **Resultat** · Prioriter konkrete funn med fil og linje, betingelse, konsekvens og test. Skill testhull, innvendinger og ukjent CI fra faktiske feil.
+
+Kontroller [konsekvenser](impact.md) før endring og [samsvar](consistency.md) etterpå. Ved utdatert prosjektkunnskap bruk [refresh](refresh.md).

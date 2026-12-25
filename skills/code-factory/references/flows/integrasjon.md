@@ -13,3 +13,5 @@
 [Bevar design og brukerreise](../engineering/design-continuity.md) · [Kontroller integrasjonen](../engineering/integration-review.md)
 
 **Resultat** · Referanse og bevis før → valgt strategi og alternativ → resultat etter, avvik og tilbakevei. Bruk [Engineering Standards](../engineering/index.md).
+
+Kontroller [konsekvenser](impact.md) før endring og [samsvar](consistency.md) etterpå. Ved utdatert prosjektkunnskap bruk [refresh](refresh.md).

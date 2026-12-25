@@ -11,3 +11,5 @@ Sammenhold produktløftet og behovet med kode og tester. Finn hva som finnes all
 **Integrasjon** · [Forstå eksisterende system](../engineering/existing-system-first.md) · [Kartlegg etablerte mønstre](../engineering/pattern-discovery.md) · [Velg integrasjonsstrategi](../engineering/integration-strategy.md)
 
 **Resultat** · Gi akseptansekriterier, arbeidsdeling, avhengigheter, test, sikker vei tilbake og første handling.
+
+Kontroller [konsekvenser](impact.md) før endring og [samsvar](consistency.md) etterpå. Ved utdatert prosjektkunnskap bruk [refresh](refresh.md).
