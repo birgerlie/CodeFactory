@@ -172,7 +172,7 @@ Tabellen `codex_jobs` beholder navnet av hensyn til eksisterende data og pilotin
 
 ### Testbibliotek
 
-Velg **Testbibliotek · cf-v1** på forsiden. En enkelt serie med low, medium eller high sender 15 oppdrag. Alle nivåer sender 45. Bruk dette for å sammenligne Opus, Fable og Astra på identiske syntetiske oppgaver. Kjøringene bruker abonnementskvote. Ingen serie starter automatisk.
+Velg **Testbibliotek** på forsiden. Velg CF-v1 for den opprinnelige serien. En enkelt serie med low, medium eller high sender 15 oppdrag. Alle nivåer sender 45. Bruk dette for å sammenligne Opus, Fable og Astra på identiske syntetiske oppgaver. Kjøringene bruker abonnementskvote. Ingen serie starter automatisk.
 
 [Oppgavetekster](runner/suite_v1.py) · [Poengregler](benchmarks/grading.py) · [Tester og referansesvar](test_benchmarks.py)
 
@@ -188,7 +188,21 @@ Hver oppgave gir 0–100 poeng. Ugyldig svarformat gir 0. Tekniske feil, ulik op
 
 Kjørerne godtar bare kjente oppgaver fra samme versjon og sender ingen tidligere svar, prosjekthistorikk eller fasit til modellene. Vanlige oppdrag får prioritet. Resultatene inngår i samlet forbruk og holdes utenfor innboks og rollevalg basert på nyttevurderinger. Stopp avslutter ventende prøver. Påbegynte forsøk får gå ferdig. Visningen viser de tre siste seriene.
 
-Ved endring av oppgaver eller fasit, opprett en ny versjon. Kjør `uv run --locked python -m unittest -v test_benchmarks` lokalt uten modellkall. Rull ut både kjørere og nettapp fra samme revisjon. Ta med `runner/suite_v1.py` i begge kjørerpakker.
+#### P1-v1 · endring av eksisterende kode
+
+P1-v1 har tre syntetiske oppgaver med eksisterende kode eller kontrakter i teksten. Modellene får ingen verktøy eller arbeidskopi. Hvert nivå (low, medium, high) koster 27 kjøringer, alle nivåer 81. Hver kombinasjon av oppgave, modell og nivå kjøres tre ganger i nye prosesser. Rekkefølgen roteres. Fast er av, og cache kan gjenbrukes av leverandøren. Ingen ny modellprofil velges automatisk.
+
+| Oppgave | Vurdering |
+| --- | --- |
+| Ny funksjon i SQL-rapport | 20 datasett, 5 poeng per korrekt resultat med gamle og nye kolonner, typer og sortering. |
+| Refaktorering av køregler | 80 poeng fordelt på 256 tilstander. Kun ved full ekvivalens gis 10 for høyst 13 regler og inntil 10 for tester som oppdager slettede regler. Råpoeng for testdekning avrundes til nærmeste heltall av 32. |
+| Arkitektur og SOLID | 27 like vekter. Ni eksakte grensesnitt, korrekt kostnad, ni kostnadsgrenser ned til verifisert minimum 49, modulplassering, navn og seks adaptertilfeller. Kostnadspoeng krever gyldige bindinger. |
+
+Spenn er gjennomsnittlig forskjell mellom høyeste og laveste poengsum over tre forsøk per oppgave. Null betyr lik poengsum, også ved tre like feil. Tabellen viser i tillegg hvor mange oppgaver som fikk 100 i alle tre forsøkene. Tid, input og output summeres over alle inkluderte forsøk. Teknisk mangelfulle forsøk tar hele oppgaven ut av sammenligningen på tvers av alle nivåer og modeller. Et feil svar teller fortsatt. Tre forsøk er en indikasjon på variasjon, ikke grunnlag for en generell rangering.
+
+[Oppgavetekster](runner/suite_p1.py) · [Poengregler](benchmarks/p1.py) · [SQL-data](benchmarks/sql_fixture.py) · [Fasit og tester](test_benchmarks_p1.py)
+
+Ved endring av oppgaver eller fasit, opprett en ny versjon. Kjør `uv run --locked python -m unittest -v test_benchmarks test_benchmarks_p1` lokalt uten modellkall. Rull ut kjørere og nettapp fra samme revisjon med registeret `runner/suites.py` og begge oppgavesettene. Signaturen må stemme før start. Ved feil stopper eier ventende prøver og lar aktive forsøk fullføre før eventuell tilbakeføring av alle tre tjenester. Den nye kolonnen `trial` er bakoverkompatibel og gir gamle rader forsøk nummer 1.
 
 ### Modellvalg og forbruk
 

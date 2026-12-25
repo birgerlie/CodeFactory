@@ -10,10 +10,10 @@ from urllib.request import Request, urlopen
 
 if __package__:
     from . import model_runtime as models
-    from . import suite_v1
+    from . import suites
 else:
     import model_runtime as models
-    import suite_v1
+    import suites
 
 URL = "https://codefactory-production-873ff543.up.railway.app/runner"
 ROLES = json.loads(Path(__file__).with_name("roles.json").read_text())
@@ -81,11 +81,11 @@ def build_prompt(job):
     if job.get("exercise"):
         case = job["exercise"]
         if (
-            job["mode"] != suite_v1.CASES[case][1]
+            job["mode"] != suites.CASES[case][1]
             or job["project"] != "birgerlie/CodeFactory"
         ):
             raise ValueError("Invalid exercise")
-        return suite_v1.prompt(case)
+        return suites.prompt(case)
     context = json.dumps(job["context"], ensure_ascii=False)[:24000]
     return (
         """Du arbeider i Code Factory. Svar kort på norsk, høyst 200 ord.
@@ -202,7 +202,7 @@ def cycle():
     api = bool(os.getenv("CODEX_API_KEY", "").strip())
     job = rpc(
         op="claim",
-        suite=suite_v1.signature(),
+        suite=suites.signature(),
         chat=chat,
         api=api,
         models=models.catalog("codex", ENV, chat),

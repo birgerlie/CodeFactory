@@ -6,13 +6,18 @@ import statistics
 import subprocess
 from collections import defaultdict
 
-from runner import suite_v1 as suite
+from runner import suites
 from runner.model_runtime import MODELS
 
 from .grading import grade
 
 PROJECT = "birgerlie/CodeFactory"
-COLUMNS = (("series", "TEXT"), ("exercise", "TEXT"), ("verdict", "TEXT"))
+COLUMNS = (
+    ("series", "TEXT"),
+    ("exercise", "TEXT"),
+    ("verdict", "TEXT"),
+    ("trial", "INTEGER NOT NULL DEFAULT 1"),
+)
 
 
 def init(db):
@@ -21,7 +26,7 @@ def init(db):
 
 
 def heartbeat(db, provider, signature):
-    ready = signature == suite.signature()
+    ready = signature == suites.signature()
     db.execute(
         "INSERT OR REPLACE INTO benchmark_workers VALUES(?,?,CURRENT_TIMESTAMP)",
         (provider, signature if ready else ""),
@@ -35,7 +40,7 @@ def ready(db):
         for r in db.execute(
             """SELECT provider FROM benchmark_workers
         WHERE signature=? AND seen>=datetime('now','-2 minutes')""",
-            (suite.signature(),),
+            (suites.signature(),),
         )
     }
     return workers == {x[0] for x in MODELS.values()}
@@ -45,14 +50,15 @@ def schedule(db, project, route, catalog):
     if project != PROJECT:
         raise ValueError("Feil prosjekt")
     action, version, choice = route.split("/")
-    if action != "bench" or version != suite.VERSION:
+    suite = suites.SUITES.get(version)
+    if action != "bench" or suite is None:
         raise ValueError("Ukjent versjon")
     if choice == "stop":
         return db.execute("""UPDATE codex_jobs SET state='avbrutt'
             WHERE series IS NOT NULL AND state='venter'""").rowcount
-    if choice != "all" and choice not in suite.EFFORTS:
+    if choice != "all" and choice not in suites.EFFORTS:
         raise ValueError("Ukjent nivå")
-    levels = suite.EFFORTS if choice == "all" else (choice,)
+    levels = suites.EFFORTS if choice == "all" else (choice,)
     if not ready(db) or not all(set(levels) <= set(catalog.get(k, ())) for k in MODELS):
         raise ValueError("Kjørere eller modeller mangler")
     if db.execute("""SELECT 1 FROM codex_jobs WHERE series IS NOT NULL
@@ -60,36 +66,42 @@ def schedule(db, project, route, catalog):
         return 0
     series = suite.VERSION + "-" + secrets.token_hex(8)
     keys = list(MODELS)
-    # Rotate effort and alternate Claude model order across tasks.
+    # Rotate cases, effort and Claude ordering to spread warm-up across trials.
     jobs = []
-    for turn in range(len(levels)):
-        for index, (case, (name, role, _)) in enumerate(suite.CASES.items()):
-            level = levels[(turn + index) % len(levels)]
-            batch = secrets.token_hex(8)
-            for model in keys if (index + turn) % 2 == 0 else reversed(keys):
-                jobs.append(
-                    (
-                        project,
-                        role,
-                        name,
-                        MODELS[model][0],
-                        model,
-                        level,
-                        batch,
-                        series,
-                        case,
+    cases = list(suite.CASES)
+    for repeat in range(suite.REPEATS):
+        for turn in range(len(levels)):
+            for index, case in enumerate(cases[repeat:] + cases[:repeat]):
+                name, role, _ = suite.CASES[case]
+                level = levels[(turn + index) % len(levels)]
+                batch = secrets.token_hex(8)
+                for model in (
+                    keys if (index + turn + repeat) % 2 == 0 else reversed(keys)
+                ):
+                    jobs.append(
+                        (
+                            project,
+                            role,
+                            name,
+                            MODELS[model][0],
+                            model,
+                            level,
+                            batch,
+                            series,
+                            case,
+                            repeat + 1,
+                        )
                     )
-                )
     db.executemany(
         """INSERT INTO codex_jobs(project,mode,focus,provider,model,effort,batch,
-                   series,exercise,reason) VALUES(?,?,?,?,?,?,?,?,?,'Testbibliotek')""",
+                   series,exercise,trial,reason) VALUES(?,?,?,?,?,?,?,?,?,?,'Testbibliotek')""",
         jobs,
     )
     return len(jobs)
 
 
 def assess(case, body, metadata):
-    if metadata.get("prompt") != suite.digest(case):
+    if metadata.get("prompt") != suites.digest(case):
         return {"error": "Avvikende oppgavetekst"}
     try:
         return grade(case, body)
@@ -100,7 +112,7 @@ def assess(case, body, metadata):
 def results(db, series):
     rows = []
     for r in db.execute(
-        """SELECT id,series,batch,exercise,model,effort,state,metrics,
+        """SELECT id,series,batch,trial,exercise,model,effort,state,metrics,
                             verdict,created,started,result FROM codex_jobs WHERE series=? ORDER BY id""",
         (series,),
     ):
@@ -111,25 +123,41 @@ def results(db, series):
     return rows
 
 
+def series_suite(series):
+    return suites.SUITES[series.rsplit("-", 1)[0]]
+
+
 def summarize(rows):
-    """Only aggregate a case if every model and requested level is represented."""
+    """Exclude a whole task on an incomplete matrix, never just a weak trial."""
+    if not rows:
+        return []
+    series = rows[0]["series"]
+    if any(r["series"] != series for r in rows):
+        raise ValueError("Blandede serier")
+    suite = series_suite(series)
     levels = {r["effort"] for r in rows}
-    expected = {(model, level) for level in levels for model in MODELS}
+    expected = {
+        (model, level, trial)
+        for level in levels
+        for model in MODELS
+        for trial in range(1, suite.REPEATS + 1)
+    }
     groups = defaultdict(list)
     cases = defaultdict(list)
     for r in rows:
         cases[r["exercise"]].append(r)
-    for items in cases.values():
+    for case, items in cases.items():
         if (
-            len(items) != len(expected)
-            or {(r["model"], r["effort"]) for r in items} != expected
+            case not in suite.CASES
+            or len(items) != len(expected)
+            or {(r["model"], r["effort"], r["trial"]) for r in items} != expected
         ):
             continue
         if any(
             r["state"] != "ferdig"
             or "score" not in r["verdict"]
             or r["metrics"].get("version") != MODELS[r["model"]][1]
-            or r["metrics"].get("prompt") != suite.digest(r["exercise"])
+            or r["metrics"].get("prompt") != suites.digest(r["exercise"])
             or not all(k in r["metrics"] for k in ("input", "output", "elapsed_ms"))
             for r in items
         ):
@@ -146,11 +174,22 @@ def summarize(rows):
                 else None
             )
 
+        observations = defaultdict(list)
+        for r in items:
+            observations[r["exercise"]].append(r["verdict"]["score"])
+        spreads = [max(scores) - min(scores) for scores in observations.values()]
         table.append(
             {
                 "model": model,
                 "level": level,
                 "n": len(items),
+                "tasks": len(observations),
+                "spread": round(statistics.mean(spreads), 2)
+                if suite.REPEATS > 1
+                else None,
+                "reliable": sum(min(scores) == 100 for scores in observations.values())
+                if suite.REPEATS > 1
+                else None,
                 "score": round(
                     statistics.mean(r["verdict"]["score"] for r in items), 2
                 ),
@@ -163,5 +202,6 @@ def summarize(rows):
             }
         )
     return sorted(
-        table, key=lambda r: (suite.EFFORTS.index(r["level"]), -r["score"], r["tokens"])
+        table,
+        key=lambda r: (suites.EFFORTS.index(r["level"]), -r["score"], r["tokens"]),
     )

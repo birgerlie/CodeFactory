@@ -9,7 +9,7 @@ import dispatch
 import factory
 from benchmarks import grading, library
 from runner import suite_v1 as suite
-from runner import worker
+from runner import suites, worker
 from runner.model_runtime import MODELS
 
 ANSWERS = {
@@ -124,7 +124,7 @@ class SeriesTests(unittest.TestCase):
     def pull(self, provider, signature=None):
         return dispatch.claim(
             provider=provider,
-            suite=signature or suite.signature(),
+            suite=signature or suites.signature(),
             catalog={
                 k: list(suite.EFFORTS) for k, v in MODELS.items() if v[0] == provider
             },

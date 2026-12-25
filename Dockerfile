@@ -7,6 +7,6 @@ COPY *.py pilot_release.json voice.js service.schema.json ./
 COPY services ./services
 COPY benchmarks ./benchmarks
 COPY skills ./skills
-COPY runner/model_runtime.py runner/suite_v1.py ./runner/
+COPY runner/model_runtime.py runner/suite_v1.py runner/suite_p1.py runner/suites.py ./runner/
 ENV FACTORY_HOME=/data PORT=8080
 CMD ["sh","-c","umask 077; exec .venv/bin/uvicorn web:app --host 0.0.0.0 --port $PORT --no-access-log"]

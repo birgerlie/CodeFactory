@@ -1,14 +1,15 @@
-"""CF-v1 scoring rules. No model-based judges or live project fixtures."""
+"""Versioned scoring rules. No model-based judges or live project fixtures."""
 
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-from .sql_fixture import FIXTURES
+from . import p1
+from .sql_fixture import FIXTURES, RECOVERY
 
 
-def query(answer):
+def query(answer, extension=False):
     sql = answer["sql"]
     if not isinstance(sql, str):
         raise TypeError
@@ -19,6 +20,7 @@ def query(answer):
             "-S",
             "-B",
             str(Path(__file__).with_name("sql_fixture.py")),
+            *(["recovery"] if extension else []),
         ],
         input=json.dumps(sql).encode(),
         env={},
@@ -28,7 +30,7 @@ def query(answer):
         check=True,
     )
     passed = json.loads(proc.stdout)
-    return {name: name in passed for name, _ in FIXTURES}
+    return {name: name in passed for name, _ in (RECOVERY if extension else FIXTURES)}
 
 
 def review(answer):
@@ -228,7 +230,15 @@ def graph(answer):
     }
 
 
-GRADERS = {"query": query, "review": review, "qa": qa, "replay": replay, "graph": graph}
+GRADERS = {
+    "recovery": lambda a: query(a, True),
+    "ports": p1.ports,
+    "query": query,
+    "review": review,
+    "qa": qa,
+    "replay": replay,
+    "graph": graph,
+}
 
 
 def grade(case, body):
@@ -236,6 +246,8 @@ def grade(case, body):
         answer = json.loads(body)
         if not isinstance(answer, dict):
             raise TypeError
+        if case == "routing":
+            return p1.routing(answer)
         checks = GRADERS[case](answer)
     except (ValueError, KeyError, TypeError, RecursionError):
         return {"score": 0, "missed": ["Ugyldig svar eller ugyldig løsning"]}

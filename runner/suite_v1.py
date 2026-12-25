@@ -3,6 +3,7 @@
 import hashlib
 
 VERSION = "cf-v1"
+REPEATS = 1
 EFFORTS = ("low", "medium", "high")
 CASES = {
     "query": (

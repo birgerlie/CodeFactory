@@ -83,7 +83,7 @@ def cycle():
     chat = signed_in()
     job = worker.rpc(
         op="claim",
-        suite=worker.suite_v1.signature(),
+        suite=worker.suites.signature(),
         provider="claude",
         chat=chat,
         api=False,
