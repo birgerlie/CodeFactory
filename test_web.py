@@ -304,6 +304,78 @@ class WebTests(unittest.TestCase):
             )
             self.assertIn("Modell utilgjengelig", unavailable.text)
 
+    def test_only_owner_feedback_can_change_the_next_project_preview(self):
+        import dispatch
+        from test_model_learning import example
+        from test_models import CLAUDE, CODEX, PROJECT
+
+        oauth = Mock()
+        oauth.authorize_access_token = AsyncMock(return_value={})
+        oauth.get = AsyncMock(return_value=Mock(json=Mock(return_value={"id": 42})))
+        with (
+            patch.dict(os.environ, RUNNER_KEY="x" * 40, CLAUDE_RUNNER_KEY="y" * 40),
+            patch.object(self.web, "oauth", return_value=oauth),
+            patch.object(self.web, "creds", return_value={"client_id": "synthetic"}),
+        ):
+            headers = {"Origin": self.web.URL}
+            dispatch.claim(provider="claude", catalog=CLAUDE)
+            dispatch.claim(catalog=CODEX)
+            with f.database() as db:
+                for i in range(3):
+                    example(db, i, 5 if i else None, focus="Refaktorer <test>")
+                # Leave the first job accessible after it drops out of the queue panel.
+                for i in range(8):
+                    example(db, 20 + i, None, role="qa")
+            form = {
+                "kind": "codex",
+                "mode": "backend",
+                "project": PROJECT,
+                "preference": "rate/1/5",
+            }
+            self.assertEqual(
+                self.client.post("/owner", data=form, headers=headers).status_code, 403
+            )
+            self.assertNotIn("model-learning", self.client.get("/").text)
+            self.assertEqual(self.client.get("/callback").status_code, 303)
+            page = self.client.get("/").text
+            self.assertIn('id="model-learning"', page)
+            self.assertIn('value="rate/1/5"', page)
+            self.assertIn("Refaktorer &lt;test&gt;", page)
+            self.assertNotIn("<private>", page)
+            self.assertIn("Samler data · 2/3", page)
+            self.assertEqual(
+                self.client.post("/owner", data=form, headers=headers).status_code, 403
+            )
+            form["csrf"] = re.search('name="csrf" value="([^"]+)', page)[1]
+            self.assertEqual(
+                self.client.post(
+                    "/owner", data=form, headers={"Origin": "https://other.example"}
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post("/owner", data=form, headers=headers).status_code, 303
+            )
+            preview = form | {
+                "preference": "model/preview/auto",
+                "focus": "Refaktorer kode",
+            }
+            html = self.client.post(
+                "/owner", data=preview, headers=headers, follow_redirects=True
+            ).text
+            self.assertIn("3/3 nyttige", html)
+            self.assertIn("Fjern vurdering", html)
+            clear = form | {"preference": "rate/1/clear"}
+            html = self.client.post(
+                "/owner", data=clear, headers=headers, follow_redirects=True
+            ).text
+            self.assertIn("Samler data · 2/3", html)
+            self.assertNotIn('id="selection-preview"', html)
+            with f.database() as db:
+                self.assertEqual(
+                    db.execute("SELECT count(*) FROM codex_jobs").fetchone()[0], 11
+                )
+
     def test_model_comparison_isolates_replies(self):
         from runner import worker
         from test_models import CLAUDE, CODEX, PROJECT

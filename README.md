@@ -221,11 +221,11 @@ Ved endring av [modellregisteret](runner/model_runtime.py) må begge kjørerne o
 
 **Automatisk · modell og nivå** er forhåndsvalgt for nye oppdrag i eierens to skjemaer når en kjører tilbyr et ordinært nivå. Åpne **Modellvalg og forbruk → Forhåndsvis automatisk valg**, velg rolle eller team og trykk **Vis anbefaling**. Ingen oppdrag startes. Siste forhåndsvisning vises øverst i to minutter. Kun prosjektnavn og strukturerte anbefalinger eller en statusmelding lagres midlertidig, uten oppgavetekst. Innsending beregner valget på nytt. Begrunnelsen lagres i oppdragets `reason`. Åpne det i oppdragslisten for å se hvilke målinger eller hvilken reserve som ble brukt.
 
-1. [Velgeren](model_selection.py) gjenkjenner oppgavetyper på norsk og engelsk. For tekniske roller sjekkes kodegjennomgang, testdesign, feilsøking, arkitektur, refaktorering og SQL i den rekkefølgen. Første treff velger én relevant oppgave. Arkitekt, refaktoreringsansvarlig, QA og kodegransker kan bruke sin fagoppgave ved manglende treff. Små tekstendringer og roller uten en relevant prøve bruker profil.
+1. [Velgeren](model_selection.py) gjenkjenner oppgavetyper på norsk og engelsk. For tekniske roller sjekkes kodegjennomgang, testdesign, feilsøking, arkitektur, refaktorering og SQL i den rekkefølgen. Første treff velger én relevant oppgave. Arkitekt, refaktoreringsansvarlig, QA og kodegransker kan bruke sin fagoppgave ved manglende treff. Små tekstendringer og roller uten en relevant prøve starter med rolleprofilen.
 2. Kun nivåene low, medium og high som er meldt tilgjengelige de siste to minuttene, kan velges. Risikotreff, sikkerhet og lansering krever high. Arkitekt, principal og database krever minst medium med unntak for små tekstendringer. Risiko går foran enkle endringer.
-3. [Testbiblioteket](benchmarks/library.py) ser etter de tre nyeste gyldige seriene blant inntil tolv med alle modeller og nivåer for denne oppgaven. Det kreves minst tre forsøk per kombinasjon med riktig tekstsignatur, leverandør, modellversjon, målinger og prisgrunnlag. Alle modellene må ha fått samme prøve. P1-v1 trenger én full serie. CF-v1 trenger tre. Bare målinger og poeng fra syntetiske standardoppgaver brukes. Ingen svar leses av velgeren. Eierens prosjektspesifikke karakterer står fortsatt i det separate valget **Historikk**.
+3. [Testbiblioteket](benchmarks/library.py) ser etter de tre nyeste gyldige seriene blant inntil tolv med alle modeller og nivåer for denne oppgaven. Det kreves minst tre forsøk per kombinasjon med riktig tekstsignatur, leverandør, modellversjon, målinger og prisgrunnlag. Alle modellene må ha fått samme prøve. P1-v1 trenger én full serie. CF-v1 trenger tre. Disse målingene danner utgangspunktet for alle prosjekter. Velgeren leser aldri svartekst.
 4. Modell og nivå må ha minst 95 poeng i snitt, full pott på minst to tredeler av forsøkene og være innenfor to poeng av høyeste kvalifiserte snitt. Velgeren rangerer disse etter tabellen under. Ved likhet prioriteres rolleprofilen og dens nivå.
-5. Uten kvalifiserte data brukes rolleprofilen og nærmeste tilgjengelige nivå innenfor minstekravet. Finnes ingen trygg kombinasjon, får eieren en melding. Ingen oppdrag i den forespørselen legges da i køen.
+5. [Læring fra oppdrag](#læring-fra-oppdrag) kan endre valget innenfor de kvalifiserte alternativene. Uten tilstrekkelige data fra tester eller prosjektet brukes rolleprofilen og nærmeste tilgjengelige nivå innenfor minstekravet. Finnes ingen trygg kombinasjon, får eieren en melding. Ingen oppdrag i den forespørselen legges da i køen.
 
 | Kriterium | Vekt | Beregning på skala 0–100 |
 | --- | ---: | --- |
@@ -239,6 +239,30 @@ Dette er startverdier for beslutningsregelen. Testene måler små, syntetiske op
 Ruten `model/auto/auto` velger separat for hver rolle i teamet eller brukerinnsiktsgruppen. Den bestiller aldri Fast, xhigh, max eller betalt API som reserve. Eksplisitte modeller, nivåer, sammenligninger, leverandørvalg og eksisterende `auto` for Codex har uendret betydning. GitHub-utløsere og pilotvurderinger er fortsatt knyttet til Codex. Valget låses ved kølegging.
 
 Ved uventede valg kan eieren straks bruke manuell modell eller rolleprofil. Nettappen kan tilbakeføres alene. Forhåndsvisningen bruker en egen tabell med høyst én rad, som eldre versjoner ignorerer. Kjørepakker og pågående oppdrag er uendret. [Testene](test_model_selection.py) bruker syntetiske målinger.
+
+#### Læring fra oppdrag
+
+Åpne **Modellvalg og forbruk → Læring fra oppdrag**. Finn et av de 12 siste vanlige enkeltoppdragene og vurder svaret etter at du har prøvd det. Du kan endre karakteren eller velge **Fjern vurdering**. **Forhåndsvis automatisk valg** viser hvordan erfaringene påvirker neste oppdrag. Oppdrag som allerede er lagt i kø, beholder modell, nivå og begrunnelse.
+
+| Karakter | Erfaring med svaret |
+| --- | --- |
+| 1 | Kunne ikke brukes |
+| 2 | Krevde mye omarbeiding |
+| 3 | Krevde noe omarbeiding |
+| 4 | Kunne brukes med små justeringer |
+| 5 | Kunne brukes direkte |
+
+[Erfaringsgrunnlaget](model_learning.py) beregnes på nytt fra køen. Bare eierens karakter gir informasjon om nytte. Kjøreren måler tid og tokenbruk. En teknisk fullføring, en grønn CI-sjekk eller modellens egen vurdering gir ingen karakter. En karakter på 4 eller 5 betyr at svaret var nyttig for eieren. Det sier ingenting om en endring er godkjent eller satt i produksjon.
+
+- **Avgrensning.** Samme prosjekt, fagrolle, oppgavetype, risiko, modellversjon og resonneringsnivå. Oppgavetypen bestemmes med gjeldende regler for både gamle og nye oppdrag. For hver kombinasjon brukes de 20 siste ulike vurderte enkeltoppdragene startet de siste 90 dagene. Ved lik tekstsignatur eller lik oppgavebeskrivelse etter normalisering av mellomrom og bokstaver teller det nyeste vurderte oppdraget. Tom beskrivelse bruker tekstsignaturen alene.
+- **Kilder.** Både manuelle og automatiske modellvalg på abonnement teller. Bare fullførte enkeltoppdrag med kjent modellversjon og ordinært nivå inngår. Tester, sammenligninger, Fast, API, tekniske feil og eldre oppdrag uten modellversjon holdes utenfor. **Historikk** bruker fortsatt de separate sammenligningsgruppene. Læringen kaller ingen ekstra modeller og lagrer ingen kopi av oppgaven eller svaret.
+- **Minstekrav.** Fra tre ulike vurderte oppdrag per kombinasjon nedprioriteres alternativer med snitt under 4 eller færre enn to tredeler nyttige svar. Hvis alle aktuelle valg har lav nytte, beholdes utgangspunktet med en advarsel. Manglende pris eller tid hindrer opprykk. Svake vurderinger teller fortsatt.
+- **Valg.** Uten tilstrekkelig testgrunnlag kan et godt vurdert alternativ erstatte rolleprofilen. Når det finnes en testvinner, må den selv ha nok lokale vurderinger før den kan erstattes. Bare alternativer som har bestått samme kvalitetskrav kan overta. Hvis alle målte alternativer stryker, beholdes rolleprofilen eller tilgjengelig reserve. Krav til minste nivå og tilgjengelighet gjelder alltid.
+- **Rangering.** Blant godkjente lokale alternativer innenfor 0,25 av beste nyttesnitt brukes vektene over. Karakter og spenn ganges med 20. Andel nyttige svar erstatter andel fulltreff. Estimert USD per nyttig svar er kostnaden for alle de vurderte oppdragene i utvalget delt på antall nyttige svar. Null nyttige svar gir ukjent stykkpris.
+
+**Eksempel.** Astra low vinner refaktoreringstesten. For backend i ett prosjekt har Astra low fått 4, 4 og 4. Opus medium har fått 5, 5 og 5 og er innenfor testens kvalitetskrav. Med komplette målinger velges Opus medium i det prosjektet. Et annet prosjekt uten egne vurderinger beholder Astra low. Dette er et konstruert eksempel. Ulike reelle oppdrag kan ha ulik vanskelighetsgrad, og frivillige karakterer kan gi et skjevt utvalg.
+
+Kontroller effekten i [testene](test_model_learning.py) og [eierflyten](test_web.py). Bruk manuelt valg ved uventet oppførsel. Læringen krever ingen skjemamigrering eller ny kjører. Forrige nettapp kan fortsatt lese forhåndsvisningen og ser bort fra de nye erfaringsdataene. Karakterene ligger i det eksisterende feltet `codex_jobs.rating`.
 
 #### Kostnad per oppdrag og per vellykket resultat
 

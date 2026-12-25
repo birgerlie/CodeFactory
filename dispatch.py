@@ -128,7 +128,9 @@ def request(
                 if preference == selection.PREVIEW:
                     catalog = models.available(db)
                     decisions = [
-                        models.automatic_choice(db, role, focus, catalog)
+                        models.automatic_choice(
+                            db, role, focus, catalog, project=project
+                        )
                         for role in roles
                     ]
                     models.save_preview(db, project, decisions)
@@ -319,6 +321,7 @@ def panel(csrf):
                 f'<option value="{escape(k)}">{escape(v)}</option>'
                 for k, v in MODES.items()
             ),
+            recent_ids={j["id"] for j in jobs},
         )
     h = escape
     api = bool(caps and caps["api"])
@@ -370,7 +373,7 @@ def panel(csrf):
             else ""
         )
         effort = " · " + h(j["effort"]) if j["effort"] else ""
-        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {h((j["model"] or j["provider"]).title())}{effort} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small>{h(j["created"])} UTC{h(batch)}</small>{models.details(j, csrf)}<p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
+        html += f"""<details><summary>#{j["id"]} · {h(j["project"])} · {h((j["model"] or j["provider"]).title())}{effort} · {MODES[j["mode"]]} · {h(j["state"])} · {h(j["used"] or ("API" if j["preference"] == "api" else "Automatisk"))}</summary><small id="job-{j["id"]}">{h(j["created"])} UTC{h(batch)}</small>{models.details(j, csrf)}<p style="white-space:pre-wrap">{h(j["result"] or "Oppdater for å se svaret.")}</p></details>"""
     return html + "</section>"
 
 

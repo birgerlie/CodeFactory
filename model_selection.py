@@ -1,10 +1,11 @@
-"""Deterministic model and effort selection. No prompts, responses or additional model calls."""
+"""Deterministic model and effort selection. No response text or additional model calls."""
 
 import re
 import statistics
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+import model_learning as learning
 from benchmarks import library
 from runner import suites
 from runner.model_runtime import MODELS
@@ -42,6 +43,7 @@ MEDIUM_ROLES = {"architect", "database", "principal"}
 MIN_RUNS = 3
 MIN_QUALITY = 95
 QUALITY_GAP = 2
+POINTS_PER_STAR = 100 / 5
 
 
 class Unavailable(ValueError):
@@ -58,9 +60,14 @@ class Task:
     risk: bool
 
     @property
+    def context(self):
+        text = f"Automatisk · {self.role} · {self.name} · minst {self.floor}"
+        return text + (" (risiko)" if self.risk else "")
+
+    @property
     def name(self):
         if not self.case:
-            return "Rolleoppgave"
+            return "Liten tekstendring" if self.level == "low" else "Rolleoppgave"
         version = next(
             v for v, suite in suites.SUITES.items() if self.case in suite.CASES
         )
@@ -93,7 +100,7 @@ class Candidate:
     spread: float
     perfect: int
     seconds: float
-    per_success: float
+    per_success: float | None
 
     @property
     def stability(self):
@@ -107,6 +114,8 @@ class Decision:
     level: str
     reason: str
     ranking: tuple[tuple[float, Candidate], ...] = ()
+    history: tuple[learning.Experience, ...] = ()
+    learned: bool = False
 
 
 def evidence(db, case):
@@ -122,7 +131,9 @@ def evidence(db, case):
         scores = [r["verdict"]["score"] for r in items]
         perfect = scores.count(100)
         price = library.costs(items, perfect)["per_success_usd"]
-        if len(scores) < MIN_RUNS or price is None or price <= 0:
+        # With zero passes, USD per success is undefined. Keep the failed trial
+        # in the evidence so local ratings cannot turn it into an untested option.
+        if len(scores) < MIN_RUNS:
             continue
         candidates.append(
             Candidate(
@@ -154,12 +165,17 @@ def rank(task, options, candidates):
         and c.quality >= MIN_QUALITY
         and c.perfect * 3 >= 2 * c.n
         and c.seconds > 0
+        and c.per_success is not None
         and c.per_success > 0
     ]
     if not peers:
         return ()
     best = max(c.quality for c in peers)
     peers = [c for c in peers if c.quality >= best - QUALITY_GAP]
+    return score(task, peers)
+
+
+def score(task, peers):
     fastest = min(c.seconds for c in peers)
     cheapest = min(c.per_success for c in peers)
 
@@ -187,16 +203,13 @@ def rank(task, options, candidates):
     )
 
 
-def choose(task, catalog, candidates):
-    options = allowed(task, catalog)
+def baseline(task, options, candidates):
     if not options:
         raise Unavailable(
             f"Ingen tilgjengelig abonnementsmodell med minst {task.floor} for {task.role}."
         )
     ranking = rank(task, options, candidates)
-    context = f"Automatisk · {task.role} · {task.name} · minst {task.floor}"
-    if task.risk:
-        context += " (risiko)"
+    context = task.context
     if ranking:
         value, c = ranking[0]
         reason = (
@@ -226,3 +239,82 @@ def choose(task, catalog, candidates):
         else "tilgjengelig reserve"
     )
     return Decision(model, level, f"{context} · {why} · {source}")
+
+
+def choose(task, catalog, candidates, history=()):
+    options = allowed(task, catalog)
+    original = baseline(task, options, candidates)
+    # Preserve the benchmark quality screen and risk floor before consulting feedback.
+    pool = [(c.model, c.level) for _, c in original.ranking] or options
+    relevant = tuple(item for item in history if item.pair in pool)
+    if not relevant:
+        return original
+    if not original.ranking and any(
+        (c.model, c.level) in options and c.n >= MIN_RUNS for c in candidates
+    ):
+        # All measured options failed the quality screen. Keep the existing safe fallback.
+        return replace(
+            original,
+            history=relevant,
+            reason=original.reason
+            + " · Ingen kvalifiserte testresultater. Prosjekterfaring er satt på vent.",
+        )
+    weak = {item.pair for item in relevant if item.weak}
+    remaining = [pair for pair in pool if pair not in weak]
+    if not remaining:
+        return replace(
+            original,
+            history=relevant,
+            reason=original.reason
+            + " · Lav nytte for alle kvalifiserte valg. Vurder manuelt valg.",
+        )
+    notes = []
+    if weak:
+        notes.append(
+            "Lav nytte i prosjektet for "
+            + ", ".join(f"{key.title()} {level}" for key, level in sorted(weak))
+        )
+    local = [
+        Candidate(
+            x.model,
+            x.level,
+            x.n,
+            x.average * POINTS_PER_STAR,
+            x.spread * POINTS_PER_STAR,
+            x.useful,
+            x.seconds,
+            x.per_success,
+        )
+        for x in relevant
+        if x.can_rank
+    ]
+    # Changing a benchmark winner requires experience with that winner too.
+    measured = {(c.model, c.level) for c in local}
+    if local and (
+        not original.ranking or (original.model, original.level) in measured | weak
+    ):
+        best = max(c.quality for c in local)
+        ranking = score(
+            task,
+            [
+                c
+                for c in local
+                if c.quality >= best - learning.UTILITY_GAP * POINTS_PER_STAR
+            ],
+        )
+        value, c = ranking[0]
+        notes.append(f"Utgangspunkt {original.model.title()} {original.level}")
+        reason = (
+            f"{task.context} · Prosjekterfaring · {c.quality / POINTS_PER_STAR:.2f}/5 · {c.perfect}/{c.n} nyttige"
+            f" · {c.seconds:.1f} s i snitt · USD {c.per_success:.5f} per nyttig svar"
+            f" · {value:.2f} valgpoeng · " + " · ".join(notes)
+        )
+        return Decision(c.model, c.level, reason, ranking, relevant, True)
+    current = baseline(task, remaining, candidates) if weak else original
+    if not local and not weak:
+        notes.append("Samler prosjekterfaring · for få komplette vurderinger")
+    elif local:
+        notes.append("Mangler sammenlignbar prosjekterfaring for testvinneren")
+    return replace(
+        current, history=relevant, reason=current.reason + " · " + " · ".join(notes)
+    )

@@ -6,8 +6,10 @@ import re
 import secrets
 from dataclasses import asdict
 from html import escape
+from itertools import chain, islice
 
 import model_costs
+import model_learning as learning
 import model_selection as selection
 from runner.model_runtime import LEVELS, MODELS
 
@@ -122,14 +124,19 @@ def ranked(db, project, role, level, candidates):
     return winners[0] if len(winners) == 1 else None
 
 
-def automatic_choice(db, role, focus, catalog=None):
+def task_for(role, focus):
     default, level, _ = profile(role, focus)
     risky = bool(RISK.search(focus.casefold()))
     simple = not risky and bool(SIMPLE.search(focus.casefold()))
-    task = selection.classify(role, focus, default, level, risky, simple)
+    return selection.classify(role, focus, default, level, risky, simple)
+
+
+def automatic_choice(db, role, focus, catalog=None, *, project=None):
+    task = task_for(role, focus)
+    history = learning.evidence(db, project, task, task_for)
     if catalog is None:
         catalog = available(db)
-    return selection.choose(task, catalog, selection.evidence(db, task.case))
+    return selection.choose(task, catalog, selection.evidence(db, task.case), history)
 
 
 def automatic_option(catalog):
@@ -140,7 +147,19 @@ def automatic_option(catalog):
 
 def save_preview(db, project, decisions=(), error=""):
     # A single owner, one short-lived snapshot. Do not retain the focus or any HTML.
-    payload = {"choices": [asdict(d) for d in decisions], "error": error}
+    # Keep the previous choice schema readable during a rollback. In particular,
+    # older clients must never label owner ratings as benchmark passes.
+    payload = {"choices": [], "experience": {}, "error": error}
+    for index, decision in enumerate(decisions):
+        item = asdict(decision)
+        history = item.pop("history")
+        learned = item.pop("learned")
+        if history:
+            extra = {"history": history, "learned": learned}
+            if learned:
+                extra["ranking"], item["ranking"] = item["ranking"], []
+            payload["experience"][str(index)] = extra
+        payload["choices"].append(item)
     db.execute(
         "INSERT OR REPLACE INTO model_preview(id,project,data) VALUES(1,?,?)",
         (project, json.dumps(payload)),
@@ -156,9 +175,13 @@ def last_preview(db):
     if payload["error"]:
         return f'<p role="alert"><b>Modell utilgjengelig</b> · {escape(payload["error"])} Ingen oppdrag startet.</p>'
     cards = []
-    for item in payload["choices"]:
+    for index, item in enumerate(payload["choices"]):
+        item.update(payload.get("experience", {}).get(str(index), {}))
         ranking = tuple((v, selection.Candidate(**c)) for v, c in item.pop("ranking"))
-        cards.append(preview(selection.Decision(**item, ranking=ranking)))
+        history = tuple(learning.Experience(**v) for v in item.pop("history", []))
+        cards.append(
+            preview(selection.Decision(**item, ranking=ranking, history=history))
+        )
     return f"""<details id="selection-preview" open><summary><b>Siste forhåndsvisning</b> · {escape(row["project"])} · {escape(row["seen"])} UTC</summary>
         <style>#selection-preview table{{width:100%;white-space:nowrap;text-align:right}}#selection-preview th:first-child{{text-align:left}}#selection-preview tbody tr:first-child{{background:#d9f0e5}}#selection-preview th,#selection-preview td{{padding:7px;border-bottom:1px solid #bdd3cd}}</style>
         <p>Ingen oppdrag ble startet av forhåndsvisningen. Valget beregnes på nytt ved innsending.</p>
@@ -183,15 +206,18 @@ def submit(db, project, role, focus, route):
         raise ValueError("Ugyldig modellvalg")
     action, choice, level = parts
     if action == "rate":
-        if level not in {"1", "2", "3", "4", "5"} or not re.fullmatch(
+        if level not in {"1", "2", "3", "4", "5", "clear"} or not re.fullmatch(
             r"[0-9]{1,18}", choice
         ):
             raise ValueError("Ugyldig vurdering")
-        return db.execute(
+        changed = db.execute(
             """UPDATE codex_jobs SET rating=? WHERE id=? AND project=?
             AND mode=? AND state='ferdig' AND model IS NOT NULL AND series IS NULL""",
-            (int(level), choice, project, role),
+            (None if level == "clear" else int(level), choice, project, role),
         ).rowcount
+        if changed:
+            db.execute("DELETE FROM model_preview WHERE project=?", (project,))
+        return changed
     if (
         action != "model"
         or (not focus.strip() and route != selection.ROUTE)
@@ -210,7 +236,7 @@ def submit(db, project, role, focus, route):
         raise ValueError("Ugyldig nivå")
     catalog = available(db)
     if route == selection.ROUTE:
-        decision = automatic_choice(db, role, focus, catalog)
+        decision = automatic_choice(db, role, focus, catalog, project=project)
         keys = [decision.model]
         level = decision.level
         reason = decision.reason
@@ -352,37 +378,102 @@ def details(job, csrf):
             "project": job["project"],
             "mode": job["mode"],
         }
-        text += '<form action="/owner" method="post">' + "".join(
+        text += f'<form action="/owner#job-{job["id"]}" method="post">' + "".join(
             f'<input type="hidden" name="{key}" value="{escape(value)}">'
             for key, value in fields.items()
         )
-        text += "<small>Nytte · 1 lite nyttig til 5 svært nyttig</small><br>"
+        if job["focus"]:
+            text += f'<p style="overflow-wrap:anywhere"><b>Oppgave</b> · {escape(job["focus"])}</p>'
+        text += "<small>Hvor nyttig var svaret? 1 ubrukelig · 2 mye omarbeiding · 3 noe omarbeiding · 4 små justeringer · 5 klart til bruk</small><br>"
         for score in range(1, 6):
             text += f'<button name="preference" aria-pressed="{str(score == job["rating"]).lower()}" value="rate/{job["id"]}/{score}">{score}{" ✓" if score == job["rating"] else ""}</button>'
+        if job["rating"] is not None:
+            text += f'<button name="preference" value="rate/{job["id"]}/clear">Fjern vurdering</button>'
         text += "</form>"
     return text
 
 
 POLICY = """<p>Automatisk valg ser på oppgavetekst, rolle og tilgjengelige abonnementer. Risiko, sikkerhet og lansering krever high. Arkitekt, principal og database krever minst medium, bortsett fra små tekstendringer.</p>
 <p>Vi bruker minst tre sammenlignbare forsøk fra samme testoppgave. Kravene er minst 95 poeng i snitt, minst to av tre svar med 100 poeng og høyst to poeng bak beste kvalifiserte alternativ. Uten grunnlag brukes rolleprofilen eller et tilgjengelig alternativ innenfor nivåkravet.</p>
-<p>Kvalitet teller 45 %, stabilitet 25 %, tid 15 % og estimert USD per fulltreff 15 %. Stabilitet kombinerer andel fulltreff og lite poengspenn. Tid og pris måles mot raskeste og billigste kvalifiserte valg. Målingene gjelder syntetiske oppgaver. Faktisk tidsbruk og kostnad kan avvike. Fast og betalt API velges aldri automatisk i denne modusen.</p>"""
+<p>Kvalitet teller 45 %, stabilitet 25 %, tid 15 % og estimert USD per fulltreff 15 %. Stabilitet kombinerer andel fulltreff og lite poengspenn. Tid og pris måles mot raskeste og billigste kvalifiserte valg. Testbiblioteket bruker syntetiske oppgaver. Faktisk tidsbruk og kostnad kan avvike. Fast og betalt API velges aldri automatisk i denne modusen.</p>
+<p><b>Prosjekterfaring</b> bygger på dine vurderinger av enkeltoppdrag med samme prosjekt, rolle, oppgavetype og risiko. Vi bruker de 20 siste ulike vurderte oppdragene per modellversjon og nivå i løpet av 90 dager. Vurdering 4 eller 5 betyr nyttig. Kostnad per nyttig svar inkluderer også forsøk med lavere vurdering.</p>
+<p>Etter tre oppdrag nedprioriteres valg med snitt under 4 eller færre enn to tredeler nyttige svar. Testenes kvalitetskrav og minste nivå gjelder fortsatt. Vi kan erstatte rolleprofilen med et godt vurdert valg. For å bytte ut en testvinner trenger vi også nok erfaring med den. Blant valg med komplett tid og pris og høyst 0,25 under beste nyttesnitt bruker vi samme vekter som for testene, med nytte i stedet for testpoeng.</p>"""
 
 
 def preview(decision):
     content = f"<h2>{escape(decision.model.title())} · {escape(decision.level)}</h2><p>{escape(decision.reason)}</p>"
+    if decision.history:
+        items = "".join(
+            f"<li>{escape(x.model.title())} · {escape(x.level)} · {x.average:.2f}/5 · {x.useful}/{x.n} nyttige · {x.status}</li>"
+            for x in decision.history
+        )
+        content += f"<b>Prosjekterfaring blant aktuelle valg</b><ul>{items}</ul>"
+    else:
+        content += "<p>Ingen vurderte enkeltoppdrag passer til dette valget ennå.</p>"
     if decision.ranking:
+        source = "prosjekterfaring" if decision.learned else "testbibliotek"
+        success = "Nyttige" if decision.learned else "Full pott"
         rows = []
         for value, c in decision.ranking:
             rows.append(f"""<tr><th>{escape(c.model.title())} · {escape(c.level)}</th>
             <td>{value:.2f}</td><td>{c.quality:.2f}</td><td>{c.spread:.2f}</td>
             <td>{c.perfect}/{c.n}</td><td>{c.seconds:.1f}</td><td>{model_costs.usd(c.per_success)}</td></tr>""")
-        content += f"""<div style="overflow:auto"><table><caption>Kvalifiserte alternativer</caption>
+        content += f"""<div style="overflow:auto"><table><caption>Kvalifiserte alternativer · {source}</caption>
         <thead><tr><th>Modell · nivå</th><th>Valgpoeng</th><th>Kvalitet</th><th>Spenn</th>
-        <th>Full pott</th><th>Sekunder</th><th>USD/vellykket</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>"""
+        <th>{success}</th><th>Sekunder</th><th>USD/{"nyttig" if decision.learned else "vellykket"}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>"""
     return content
 
 
-def panel(db, csrf, projects, roles):
+def learning_panel(db, csrf, recent_ids):
+    jobs = learning.jobs(db)
+    recent = list(islice(jobs, 12))
+    cards = []
+    for project, task, item in learning.profiles(chain(recent, jobs), task_for):
+        risk = " · risiko" if task.risk else ""
+        seconds = "–" if not item.seconds else f"{item.seconds:.1f} s"
+        cards.append(f"""<div>
+        <b>{item.model.title()} · {item.level}</b>　<small>{item.status}</small><br>
+        {escape(project)} · {escape(task.role)}<br>
+        <small>{escape(task.name)}{risk}</small>
+        <p><b>{item.average:.2f}/5</b> i snitt · {item.useful}/{item.n} nyttige<br>
+        {seconds} i snitt · USD {model_costs.usd(item.per_success)} per nyttig svar</p></div>""")
+    if not cards:
+        cards.append(
+            "<div>Velg automatisk eller en fast modell. Åpne det ferdige oppdraget og gi svaret en karakter for å starte læringen.</div>"
+        )
+    reviews = []
+    for job in recent:
+        title = escape(
+            f"#{job['id']} · {job['project']} · {job['mode']} · {job['model'].title()} {job['effort']}"
+        )
+        title += f" · {job['rating']}/5" if job["rating"] else " · Vurder svar"
+        if job["id"] in recent_ids:
+            reviews.append(f'<p><a href="#job-{job["id"]}">{title}</a></p>')
+        else:
+            row = db.execute(
+                "SELECT * FROM codex_jobs WHERE id=?", (job["id"],)
+            ).fetchone()
+            reviews.append(f"""<details><summary>{title}</summary><div id="job-{job["id"]}">{details(row, csrf)}</div>
+            <p style="white-space:pre-wrap;overflow-wrap:anywhere">{escape(row["result"] or "")}</p></details>""")
+    pending = sum(job["rating"] is None for job in recent)
+    status = (
+        f"{pending} av {len(recent)} nylige svar venter på vurdering"
+        if recent
+        else "Ingen enkeltoppdrag ennå"
+    )
+    return f"""<details id="model-learning"><summary>Læring fra oppdrag · {status}</summary>
+    <style>
+    #model-learning .profiles{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}}
+    #model-learning .profiles div{{border:1px solid #bdd3cd;border-radius:8px;padding:12px}}
+    #model-learning .profiles p{{margin:8px 0 0}}
+    #model-learning a{{color:#09594d}}
+    </style>
+    <p>4 og 5 teller som nyttige svar. Etter tre ulike oppdrag med samme rolle og oppgavetype i prosjektet kan valget endres. Du kan endre eller fjerne karakteren.</p>
+    <div class="profiles">{"".join(cards)}</div><p><small>Siste 90 dager · opptil 20 per kombinasjon. Kun vanlige enkeltoppdrag med kjent modellversjon og nivå. Tester, sammenligninger og Fast holdes utenfor.</small></p>
+    {"<b>Nylige oppdrag</b>" if reviews else ""}{"".join(reviews)}</details>"""
+
+
+def panel(db, csrf, projects, roles, recent_ids=()):
     catalog = available(db)
     options = []
     if option := automatic_option(catalog):
@@ -466,6 +557,7 @@ def panel(db, csrf, projects, roles):
     <button {"disabled" if not options else ""}>Start vurdering</button>
     </form>
     {preview_form(csrf, projects, roles)}
+    {learning_panel(db, csrf, recent_ids)}
     <details><summary>Hvordan velges modell og nivå?</summary>{POLICY}</details>
     <p>Automatisk velger Claude eller Codex. Med fast modell og automatisk nivå bruker vi først risiko i teksten, deretter fagrollen. Fast bestilles bare ved eksplisitt valg. Dobbeltvurdering og sammenligning sender kun prosjekt, rolle og oppgavetekst til begge leverandører. Det gir to eller tre kjøringer uten tidligere svar.</p>
     <div style="overflow:auto"><table style="width:100%;text-align:right;white-space:nowrap"><caption>Alle målte oppdrag · hele installasjonen</caption>
