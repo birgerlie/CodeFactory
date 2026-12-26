@@ -6,7 +6,7 @@ import statistics
 from collections import defaultdict
 from dataclasses import dataclass
 
-from benchmarks import library
+import model_costs
 from runner import suites
 from runner.model_runtime import MODELS
 
@@ -71,7 +71,7 @@ def summarize(pair, items):
         max(ratings) - min(ratings),
         useful,
         seconds,
-        library.costs(items, useful)["per_success_usd"],
+        model_costs.summarize(items, useful)["per_success_usd"],
     )
 
 

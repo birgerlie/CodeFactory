@@ -110,3 +110,18 @@ def for_job(job):
 
 def usd(value):
     return "–" if value is None else f"{value:.5f}".replace(".", ",")
+
+
+def summarize(items, successes):
+    # Use exactly the same matched attempts as the score. The numerator
+    # includes unsuccessful answers even when their score is zero.
+    estimates = [for_job(r) for r in items]
+    values = [q.usd for q in estimates if q is not None]
+    complete = bool(values) and len(values) == len(items)
+    total = sum(values)
+    return {
+        "priced": len(values),
+        "cost_usd": float(total) if complete else None,
+        "per_job_usd": float(total / len(items)) if complete else None,
+        "per_success_usd": float(total / successes) if complete and successes else None,
+    }

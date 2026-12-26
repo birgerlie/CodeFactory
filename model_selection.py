@@ -5,6 +5,7 @@ import statistics
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
+import model_costs
 import model_learning as learning
 from benchmarks import library
 from runner import suites
@@ -130,7 +131,7 @@ def evidence(db, case):
     for (model, level), items in by_pair.items():
         scores = [r["verdict"]["score"] for r in items]
         perfect = scores.count(100)
-        price = library.costs(items, perfect)["per_success_usd"]
+        price = model_costs.summarize(items, perfect)["per_success_usd"]
         # With zero passes, USD per success is undefined. Keep the failed trial
         # in the evidence so local ratings cannot turn it into an untested option.
         if len(scores) < MIN_RUNS:

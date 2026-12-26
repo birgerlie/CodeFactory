@@ -52,11 +52,22 @@ SIMPLE = re.compile(
 )
 
 
+def _task_flags(focus):
+    text = focus.casefold()
+    risky = bool(RISK.search(text))
+    simple = not risky and bool(SIMPLE.search(text))
+    return risky, simple
+
+
 def profile(role, focus):
+    return _profile(role, *_task_flags(focus))
+
+
+def _profile(role, risky, simple):
     key = next((key for key, roles in PROFILES.items() if role in roles), "astra")
-    if RISK.search(focus.casefold()):
+    if risky:
         return key, "high", "Oppgaven berører risiko"
-    if SIMPLE.search(focus.casefold()):
+    if simple:
         return key, "low", "Liten tekst- eller navneendring"
     return key, "high" if role in HIGH else "medium", "Standard for rollen"
 
@@ -125,9 +136,8 @@ def ranked(db, project, role, level, candidates):
 
 
 def task_for(role, focus):
-    default, level, _ = profile(role, focus)
-    risky = bool(RISK.search(focus.casefold()))
-    simple = not risky and bool(SIMPLE.search(focus.casefold()))
+    risky, simple = _task_flags(focus)
+    default, level, _ = _profile(role, risky, simple)
     return selection.classify(role, focus, default, level, risky, simple)
 
 
@@ -200,6 +210,22 @@ def preview_form(csrf, projects, roles):
     <button>Vis anbefaling</button></form></details>"""
 
 
+def _has_active_job(db, project, role, models):
+    if not models:
+        return False
+    marks = ",".join("?" for _ in models)
+    return (
+        db.execute(
+            f"""SELECT 1 FROM codex_jobs
+        WHERE project=? AND mode=? AND series IS NULL
+        AND state IN ('venter','kjører')
+        AND model IN ({marks}) LIMIT 1""",
+            (project, role, *models),
+        ).fetchone()
+        is not None
+    )
+
+
 def submit(db, project, role, focus, route):
     parts = route.split("/")
     if len(parts) != 3:
@@ -258,13 +284,8 @@ def submit(db, project, role, focus, route):
     ):
         raise ValueError("Valgt modell eller nivå er utilgjengelig")
     batch = secrets.token_hex(8) if len(keys) > 1 else None
-    for key in keys:
-        if db.execute(
-            """SELECT 1 FROM codex_jobs WHERE project=? AND mode=? AND model=? AND series IS NULL
-            AND state IN ('venter','kjører')""",
-            (project, role, key),
-        ).fetchone():
-            return 0
+    if _has_active_job(db, project, role, keys):
+        return 0
     for key in keys:
         db.execute(
             """INSERT INTO codex_jobs(project,mode,focus,provider,model,effort,fast,batch,reason)
