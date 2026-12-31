@@ -50,6 +50,30 @@ class WebTests(unittest.TestCase):
         self.assertIn("state=", loc)
         self.assertEqual(c.get("/callback?code=123&state=bad").status_code, 403)
 
+    def test_objective_owner_session_and_csrf(self):
+        client = self.client
+        self.assertEqual(client.get("/objectives").status_code, 403)
+        self.assertEqual(client.get("/objectives", headers={"Authorization": "Bearer " + self.web.KEY}).status_code, 403)
+        oauth = Mock()
+        oauth.authorize_access_token = AsyncMock(return_value={})
+        user = Mock()
+        user.json.return_value = {"id": 42}
+        oauth.get = AsyncMock(return_value=user)
+        with (
+            patch.object(self.web, "oauth", return_value=oauth),
+            patch.object(self.web, "creds", return_value={"client_id": "test"}),
+        ):
+            self.assertEqual(client.get("/callback").status_code, 303)
+        page = client.get("/objectives").text
+        csrf = re.search('name="csrf" value="([^"]+)', page)[1]
+        data = {"project": "birgerlie/CodeFactory", "action": "create",
+                "key": "test-key", "title": "Root", "outcome": "Value", "metric": "Count",
+                "why": "Reason", "constraints": "", "parent_id": ""}
+        self.assertEqual(client.post("/objectives", data=data, headers={"Origin": self.web.URL}).status_code, 403)
+        self.assertEqual(client.post("/objectives", data=data | {"csrf": csrf},
+                                    headers={"Origin": self.web.URL}).status_code, 303)
+        self.assertIn("Root", client.get("/objectives").text)
+
     def test_owner_selects_dashboard_source(self):
         oauth = Mock()
         oauth.authorize_access_token = AsyncMock(return_value={})

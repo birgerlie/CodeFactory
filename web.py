@@ -31,6 +31,7 @@ import learning
 import mcp_server
 import outreach
 import overview
+import objective_web
 import pilotgate
 import portfolio
 import requestflow
@@ -131,7 +132,7 @@ async def home(r):
         content = content.replace("</h1>", "</h1>" + dispatch.panel(token))
     content = content.replace(
         "</h1>",
-        f'</h1><a href="/requests">Produktstyret{requestflow.attention()}</a> · <a href="/learn">Brukerinnsikt og forsøk</a>　·　<a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
+        f'</h1><a href="/objectives">Mål og delmål</a> · <a href="/requests">Produktstyret{requestflow.attention()}</a> · <a href="/learn">Brukerinnsikt og forsøk</a>　·　<a href="/forum">Teamforum</a>　·　<a href="/dot">Kort status for Dot</a>'
         + discovery.panel(token),
     )
     content = content.replace(
@@ -476,7 +477,12 @@ async def voice_js(r):
     )
 
 
+async def objective_page(r):
+    return await objective_web.endpoint(r, OWNER, URL)
+
+
 routes = [
+    Route("/objectives", objective_page, methods=["GET", "POST"]),
     *outreach.routes,
     *pilotgate.routes,
     Route("/develop", autodev.endpoint, methods=["POST"]),
@@ -527,6 +533,7 @@ async def app(scope, receive, send):
                 "/register",
                 "/callback",
                 "/owner",
+                "/objectives",
                 "/logout",
                 "/hook",
                 "/runner",
