@@ -53,6 +53,28 @@ def database():
         CREATE INDEX IF NOT EXISTS by_project ON events(project,topic,id);
         CREATE INDEX IF NOT EXISTS by_subject ON edges(subject);
         CREATE INDEX IF NOT EXISTS by_object ON edges(object);
+        CREATE TABLE IF NOT EXISTS objectives(
+            id TEXT PRIMARY KEY, project TEXT NOT NULL, created_event INTEGER NOT NULL REFERENCES events(id),
+            request_key TEXT NOT NULL, request_body TEXT NOT NULL,
+            UNIQUE(project, request_key)
+        );
+        CREATE TABLE IF NOT EXISTS objective_revisions(
+            objective_id TEXT NOT NULL REFERENCES objectives(id), revision INTEGER NOT NULL,
+            event INTEGER NOT NULL REFERENCES events(id), body TEXT NOT NULL,
+            PRIMARY KEY(objective_id, revision)
+        );
+        CREATE TABLE IF NOT EXISTS objective_proposals(
+            id INTEGER PRIMARY KEY REFERENCES events(id), objective_id TEXT NOT NULL REFERENCES objectives(id),
+            expected_revision INTEGER NOT NULL, patch TEXT NOT NULL, evidence TEXT NOT NULL,
+            impact TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS objective_by_project ON objectives(project, created_event);
+        CREATE INDEX IF NOT EXISTS objective_proposals_by_goal ON objective_proposals(objective_id, id);
+        CREATE TABLE IF NOT EXISTS objective_decisions(
+            proposal_id INTEGER PRIMARY KEY REFERENCES objective_proposals(id),
+            event INTEGER NOT NULL REFERENCES events(id), decision TEXT NOT NULL,
+            impact TEXT NOT NULL
+        );
         """)
         with db:
             yield db

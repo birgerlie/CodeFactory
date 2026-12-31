@@ -20,6 +20,8 @@ from factory import (
 def mcp_app(remote=None, **options):
     from mcp.server.fastmcp import FastMCP
 
+    from objective_api import (get_objective, list_objectives,
+                               propose_objective_change, record_objective_evidence)
     from board import board
     from buildqueue import build_queue
     from discovery import brief
@@ -53,6 +55,10 @@ def mcp_app(remote=None, **options):
         thread,
         feedback,
         graph,
+        list_objectives,
+        get_objective,
+        propose_objective_change,
+        record_objective_evidence,
     ):
         if remote and fn not in (catalog, library):
             from bridge import proxy

@@ -14,7 +14,8 @@ class TestRegistration(IsolatedAsyncioTestCase):
     async def test_stdio_matches_web(self):
         web = mcp_server.mcp_app()
         expected = await web.list_tools()
-        self.assertEqual(len(expected), 18)
+        self.assertEqual(len(expected), 22)
+        self.assertNotIn("decide_objective_change", {tool.name for tool in expected})
         with tempfile.TemporaryDirectory() as root:
             params = StdioServerParameters(
                 command=sys.executable,
